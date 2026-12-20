@@ -87,6 +87,7 @@ function readDomSelection(container: HTMLElement | null): string {
 
 /** Renders text with subtle clickable underlines on detected existing node names. */
 function AnnotatedText({
+  prompt = false,
   text,
   entities,
   excludedIds,
@@ -95,6 +96,7 @@ function AnnotatedText({
   onSelectPhrase,
   className,
 }: {
+  prompt?: boolean;
   text: string;
   entities: QuestionMatcher;
   excludedIds: ReadonlySet<string>;
@@ -137,6 +139,7 @@ function AnnotatedText({
   return (
     <p
       ref={boxRef}
+      data-tour-phrases={prompt || undefined}
       onMouseUp={() => {
         if (!onSelectPhrase) return;
         const phrase = readDomSelection(boxRef.current);
@@ -226,6 +229,7 @@ function ExtractionPanel({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -4 }}
       transition={{ duration: 0.16, ease: fluid }}
+      data-tour-extract
       className="mt-2 rounded-card border border-accent/35 bg-accent/6 p-2.5"
     >
       <div className="flex items-center justify-between gap-2">
@@ -532,6 +536,7 @@ export function QuestionsPane({
 
   return (
     <aside
+      data-tour-questions
       aria-label="Questions ledger"
       className="flex h-full min-h-0 flex-col border-r border-line bg-surface max-[881px]:border-r-0 max-[881px]:border-b"
     >
@@ -563,6 +568,7 @@ export function QuestionsPane({
           {canEdit && (
             <IconButton
               icon={PlusIcon}
+              data-tour-new-question
               label="New question"
               variant="ghost"
               size="sm"
@@ -598,7 +604,7 @@ export function QuestionsPane({
               transition={{ duration: 0.22, ease: fluid }}
               className="mb-3 overflow-hidden"
             >
-              <div className="rounded-card border border-accent/35 bg-canvas/70 p-2.5">
+              <div data-tour-composer className="rounded-card border border-accent/35 bg-canvas/70 p-2.5">
                 <textarea
                   autoFocus
                   aria-label="New question"
@@ -976,12 +982,12 @@ function QuestionItem({
   }
 
   async function handleSaveQuickDefsOnly() {
-    const nonEmpty = Object.entries(quickDefs).filter(([, v]) => v.trim());
+    const nonEmpty = unresolvedLinked.filter(entity => quickDefs[entity.id]?.trim());
     if (!nonEmpty.length || saving || busy) return;
     setSaving(true);
     let next = bundle;
-    for (const [conceptId, def] of nonEmpty) {
-      next = updateConceptDefinitionInBundle(next, conceptId, def);
+    for (const { id } of nonEmpty) {
+      next = updateConceptDefinitionInBundle(next, id, quickDefs[id]);
     }
     const res = await onSaveBundle(next);
     setSaving(false);
@@ -1145,6 +1151,7 @@ function QuestionItem({
                 </div>
               ) : (
                 <AnnotatedText
+                  prompt
                   text={question.prompt}
                   entities={entities}
                   excludedIds={excludedSet}
@@ -1273,6 +1280,7 @@ function QuestionItem({
                       Answer
                     </span>
                     <textarea
+                      data-tour-answer
                       aria-label="Answer"
                       className={textareaClass}
                       rows={3}
@@ -1322,24 +1330,23 @@ function QuestionItem({
 
               {/* Quick-fill unresolved linked nodes */}
               {canEdit && unresolvedLinked.length > 0 && (
-                <div className="mt-3 border-t border-line pt-2.5">
+                <div data-tour-definitions className="mt-3 border-t border-line pt-2.5">
                   <div className="mb-1.5 flex items-center justify-between gap-2">
                     <span className="font-mono text-[11px] font-semibold tracking-[0.04em] text-warning uppercase">
                       Undefined nodes ({unresolvedLinked.length})
                     </span>
-                    {answered &&
-                      !editingAnswer &&
-                      Object.values(quickDefs).some((v) => v.trim()) && (
-                        <Button
-                          size="sm"
-                          variant="solid"
-                          icon={CheckIcon}
-                          disabled={saving || busy}
-                          onClick={() => void handleSaveQuickDefsOnly()}
-                        >
-                          Save
-                        </Button>
-                      )}
+                    {unresolvedLinked.some(entity => quickDefs[entity.id]?.trim()) && (
+                      <Button
+                        size="sm"
+                        variant="solid"
+                        icon={CheckIcon}
+                        disabled={saving || busy}
+                        aria-label="Save definitions"
+                        onClick={() => void handleSaveQuickDefsOnly()}
+                      >
+                        Save
+                      </Button>
+                    )}
                   </div>
                   <div className="flex flex-col gap-2">
                     {unresolvedLinked.map((entity) => (
@@ -1361,6 +1368,7 @@ function QuestionItem({
                         </div>
                         <textarea
                           aria-label={`Definition for ${entity.name}`}
+                          disabled={saving || busy}
                           className={textareaClass}
                           rows={2}
                           value={quickDefs[entity.id] ?? ""}
@@ -1387,6 +1395,7 @@ function QuestionItem({
                   {canEdit && model.entityById.size >= 2 && (
                     <IconButton
                       icon={Link2Icon}
+                      data-tour-link
                       label="Add link"
                       variant="ghost"
                       size="sm"

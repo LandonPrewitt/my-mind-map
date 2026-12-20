@@ -2485,6 +2485,7 @@ export default function Graph({
         {canEdit && (
           <IconButton
             icon={PlusIcon}
+            data-tour-add-node
             label="Add node"
             variant="ghost" tooltipSide="bottom"
             pressed={editorMode?.kind === "add-node"}
@@ -2951,6 +2952,7 @@ export default function Graph({
             </div>
           </div>
         <div
+          data-tour-grid
           ref={bindSurface}
           className={cn(
             "space relative overflow-clip bg-[color-mix(in_srgb,var(--plane)_42%,var(--bg))]",

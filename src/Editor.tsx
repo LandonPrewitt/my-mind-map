@@ -454,7 +454,7 @@ function NodeType({ value, disabled, onChange, meaning, onMeaning }: {
   return (
     <>
       <MeaningChoice value={meaning} onChange={onMeaning} disabled={disabled} />
-      <div>
+      <div data-tour-structure>
         <div className="mb-1 text-sm">Structure</div>
         <Segmented<NodeKind>
           label="Structure"
@@ -722,6 +722,7 @@ export function NodeEditorForm({
 
       <Field label="Name">
         <input
+          data-tour-node-name
           autoFocus={selectName}
           onFocus={selectName ? e => e.currentTarget.select() : undefined}
           className={fieldClass}
@@ -1030,9 +1031,11 @@ export function RelationshipEditorForm({
 /* ------------------------------------------------------------------------- */
 
 export function NewGraphModal({
+  simple = false,
   onCreate,
   onClose,
 }: {
+  simple?: boolean;
   onCreate: (input: CreateGraphInput) => Promise<void>;
   onClose: () => void;
 }) {
@@ -1069,9 +1072,9 @@ export function NewGraphModal({
     }
     setSaving(true);
     try {
-      await onCreate({
+      await onCreate(simple ? { title, slug: previewSlug } : {
         title,
-        slug: customSlug.trim() || undefined,
+        slug: previewSlug,
         scope: scope.trim() || undefined,
         firstGroupMeaning,
         firstConceptMeaning,
@@ -1099,76 +1102,84 @@ export function NewGraphModal({
         onSubmit={handleSubmit}
         onInput={(e) => (e.target as HTMLElement).removeAttribute("aria-invalid")}
       >
-        <Field label="Subject title">
+        <Field label="What do you want to learn about?">
           <input
             className={fieldClass}
             autoFocus
             required
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="e.g. Music Theory, Distributed Systems, Stoic Philosophy"
+            placeholder="e.g. The solar system"
           />
         </Field>
 
-        <TwoCol>
-          <Field label="Folder">
-            <input
-              className={fieldClass}
-              value={customSlug}
-              onChange={(e) => setCustomSlug(e.target.value)}
-              placeholder={previewSlug}
-            />
-          </Field>
-          <Field label="First group">
-            <input
-              className={fieldClass}
-              value={firstGroupName}
-              onChange={(e) => setFirstGroupName(e.target.value)}
-              placeholder="Core concepts"
-            />
-          </Field>
-        </TwoCol>
-
-        <MeaningChoice label="First group meaning" value={firstGroupMeaning} onChange={setFirstGroupMeaning} disabled={saving} />
-        <Field label="Scope">
-          <input
-            className={fieldClass}
-            value={scope}
-            onChange={(e) => setScope(e.target.value)}
-            placeholder="What this mind map covers and who it is for…"
-          />
-        </Field>
-
-        <FieldGroup legend="Starter single item">
-          <MeaningChoice value={firstConceptMeaning} onChange={setFirstConceptMeaning} disabled={saving} />
-          <Field label="Name">
-            <input
-              className={fieldClass}
-              value={firstConceptName}
-              onChange={(e) => setFirstConceptName(e.target.value)}
-              placeholder={title.trim() || "Defaults to subject title"}
-            />
-          </Field>
-          <Field
-            label="Definition"
-            extra={<Counter count={firstConceptDefinition.trim().length} min={20} optional />}
+        {!simple && (
+          <Disclosure
+            title="More options"
+            headerClassName="rounded-control px-1.5 py-1 text-sm text-muted hover:bg-accent/7 hover:text-accent"
+            contentClassName="flex flex-col gap-3 pt-3"
           >
-            <textarea
-              className={textareaClass}
-              rows={3}
-              value={firstConceptDefinition}
-              onChange={(e) => setFirstConceptDefinition(e.target.value)}
-              placeholder="Optional starting definition — you can edit or expand it anytime…"
-            />
-          </Field>
-        </FieldGroup>
+            <TwoCol>
+              <Field label="Folder">
+                <input
+                  className={fieldClass}
+                  value={customSlug}
+                  onChange={(e) => setCustomSlug(e.target.value)}
+                  placeholder={previewSlug}
+                />
+              </Field>
+              <Field label="First group">
+                <input
+                  className={fieldClass}
+                  value={firstGroupName}
+                  onChange={(e) => setFirstGroupName(e.target.value)}
+                  placeholder="Core concepts"
+                />
+              </Field>
+            </TwoCol>
 
-        <Tooltip content="Saved locally with an automatic grouped layout">
-          <p className="m-0 flex min-w-0 items-center gap-1.5 self-start text-xs text-muted" tabIndex={0}>
-            <FolderPlusIcon size={14} aria-hidden="true" className="shrink-0" />
-            <code className="truncate font-mono text-xs text-accent">{savePath}</code>
-          </p>
-        </Tooltip>
+            <MeaningChoice label="First group meaning" value={firstGroupMeaning} onChange={setFirstGroupMeaning} disabled={saving} />
+            <Field label="Scope">
+              <input
+                className={fieldClass}
+                value={scope}
+                onChange={(e) => setScope(e.target.value)}
+                placeholder="What this mind map covers and who it is for…"
+              />
+            </Field>
+
+            <FieldGroup legend="Starter single item">
+              <MeaningChoice value={firstConceptMeaning} onChange={setFirstConceptMeaning} disabled={saving} />
+              <Field label="Name">
+                <input
+                  className={fieldClass}
+                  value={firstConceptName}
+                  onChange={(e) => setFirstConceptName(e.target.value)}
+                  placeholder={title.trim() || "Defaults to subject title"}
+                />
+              </Field>
+              <Field
+                label="Definition"
+                extra={<Counter count={firstConceptDefinition.trim().length} min={20} optional />}
+              >
+                <textarea
+                  className={textareaClass}
+                  rows={3}
+                  value={firstConceptDefinition}
+                  onChange={(e) => setFirstConceptDefinition(e.target.value)}
+                  placeholder="Optional starting definition — you can edit or expand it anytime…"
+                />
+              </Field>
+            </FieldGroup>
+
+            <Tooltip content="Saved locally with an automatic grouped layout">
+              <p className="m-0 flex min-w-0 items-center gap-1.5 self-start text-xs text-muted" tabIndex={0}>
+                <FolderPlusIcon size={14} aria-hidden="true" className="shrink-0" />
+                <code className="truncate font-mono text-xs text-accent">{savePath}</code>
+              </p>
+            </Tooltip>
+          </Disclosure>
+        )}
 
         <ErrorList errors={error ? [error] : []} />
 

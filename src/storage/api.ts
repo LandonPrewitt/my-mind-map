@@ -90,7 +90,8 @@ const PREFS_LOCAL_KEY = "kg:preferences:v1";
 const subjectLocalKey = (slug: string) => `kg:state:${slug}:v1`;
 
 export function defaultPreferences(): Preferences {
-  return PreferencesSchema.parse({});
+  // Only a fresh profile starts with false. Older saved preferences lack this field.
+  return PreferencesSchema.parse({ tourSeen: false });
 }
 
 export function defaultSubjectState(): SubjectUserState {

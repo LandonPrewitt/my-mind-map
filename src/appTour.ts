@@ -3,7 +3,8 @@ import type { Scene } from "./TourIllustration";
 
 const key = "my-mind-map:app-tour:v1";
 
-export function shouldShowTour() {
+export function shouldShowTour(returningUser: boolean) {
+  if (returningUser) return false;
   try {
     return localStorage.getItem(key) === null;
   } catch {
@@ -11,11 +12,11 @@ export function shouldShowTour() {
   }
 }
 
-export function dismissTour() {
+export function rememberTourShown() {
   try {
-    localStorage.setItem(key, "dismissed");
+    localStorage.setItem(key, "shown");
   } catch {
-    // Browsers can deny storage. The tour still closes for this session.
+    // The app also records first use in its saved preferences.
   }
 }
 

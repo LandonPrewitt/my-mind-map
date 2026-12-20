@@ -31,6 +31,7 @@ export const PreferencesSchema = z.object({
   appearance: AppearanceSchema.default(defaults).catch(defaults),
   theme: z.enum(["light", "dark", "system"]).default("system"),
   activeGraphSlug: SlugSchema.optional(),
+  tourSeen: z.boolean().optional(),
   mapAutoFocus: z.boolean().default(true),
   questionsOpen: z.boolean().default(false),
   expandedSections: z.record(z.string(), z.boolean()).default({}),

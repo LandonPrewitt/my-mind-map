@@ -8,6 +8,7 @@ import {
   useContext,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -17,7 +18,7 @@ import { SquarePenIcon } from "./components/icons/square-pen";
 import { NewGraphModal, RenameGraphModal } from "./Editor";
 import { buildGraphModelWithLayout, type GraphModel } from "./engine/graphModel";
 import { AppTour } from "./AppTourPanel";
-import { afterQuestionSave, dismissTour, shouldShowTour, steps } from "./appTour";
+import { afterQuestionSave, rememberTourShown, shouldShowTour, steps } from "./appTour";
 import { CompassIcon } from "./components/icons/compass";
 import Graph from "./Graph";
 import { Notebook } from "./Notebook";
@@ -104,7 +105,7 @@ type LoadedGraphState = {
 
 export default function App() {
   const [tourMinimized, setTourMinimized] = useState(false);
-  const [tourIndex, setTourIndex] = useState(() => shouldShowTour() ? 0 : -1);
+  const [tourIndex, setTourIndex] = useState(-1);
   const [clipboard, setClipboard] = useState<NodeClipboard | null>(null);
   const [graphs, setGraphs] = useState<GraphSummary[]>([]);
   const [storageMode, setStorageMode] = useState<StorageMode>("disk");
@@ -318,6 +319,18 @@ export default function App() {
   };
 
   const isMap = activeTab === "map";
+  const tourReady = loaded && loaded.slug === activeSlug && isMap && !loading && !error && !creatingGraph && !renamingGraph;
+  const checkedFirstUse = useRef(false);
+  useLayoutEffect(() => {
+    if (!tourReady || !prefsReady || checkedFirstUse.current) return;
+    checkedFirstUse.current = true;
+    const returningUser = prefs.tourSeen !== false || graphs.some(graph => graph.source === "local");
+    if (shouldShowTour(returningUser)) {
+      rememberTourShown();
+      setTourIndex(0);
+    }
+    if (!prefs.tourSeen) setPrefs(prev => ({ ...prev, tourSeen: true }));
+  }, [tourReady, prefsReady, prefs.tourSeen, graphs]);
 
   let view: ReactNode;
   let viewKey: string;
@@ -508,15 +521,17 @@ export default function App() {
                 onClick={() => setCreatingGraph(true)}
               />
             )}
-            {isMap && (
-              <IconButton
-                icon={CompassIcon}
-                label="Show app tour"
-                tooltipSide="bottom"
-                disabled={busy || !loaded || !!error}
-                onClick={() => { setTourMinimized(false); setTourIndex(0); }}
-              />
-            )}
+            <IconButton
+              icon={CompassIcon}
+              label="Show app tour"
+              tooltipSide="bottom"
+              disabled={busy || !loaded || !!error}
+              onClick={() => {
+                setActiveTab("map");
+                setTourMinimized(false);
+                setTourIndex(0);
+              }}
+            />
             <DarkContext.Provider value={isDark}>
               <IconButton
                 icon={ThemeIcon}
@@ -540,7 +555,7 @@ export default function App() {
           </motion.div>
         </AnimatePresence>
       </div>
-      {tourIndex >= 0 && loaded && loaded.slug === activeSlug && isMap && !loading && !error && !creatingGraph && !renamingGraph && (
+      {tourIndex >= 0 && tourReady && loaded && (
         <AppTour
           index={tourIndex}
           small={tourMinimized}
@@ -551,10 +566,7 @@ export default function App() {
           questionCount={loaded.model.questions.length}
           onCreate={() => setCreatingGraph(true)}
           onStep={index => moveTour(index, canEdit)}
-          onClose={() => {
-            dismissTour();
-            setTourIndex(-1);
-          }}
+          onClose={() => setTourIndex(-1)}
         />
       )}
       {renamingGraph && canEdit && loaded && (

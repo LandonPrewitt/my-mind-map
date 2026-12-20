@@ -1,5 +1,7 @@
+import { defaultPreferences } from "../src/storage/api";
+import { PreferencesSchema } from "../src/schema";
 ﻿import assert from "node:assert/strict";
-import { afterQuestionSave, dismissTour, shouldShowTour, steps, tourHint } from "../src/appTour";
+import { afterQuestionSave, rememberTourShown, shouldShowTour, steps, tourHint } from "../src/appTour";
 
 assert.deepEqual(steps.map(step => step.scene), [
   "map", "node", "properties", "sources", "ask", "answer", "pieces", "link",
@@ -52,17 +54,25 @@ try {
       setItem: (key: string, value: string) => entries.set(key, value),
     },
   });
-  assert.equal(shouldShowTour(), true);
-  dismissTour();
-  assert.equal(shouldShowTour(), false);
+  assert.equal(defaultPreferences().tourSeen, false);
+  assert.equal(PreferencesSchema.parse({ theme: "dark" }).tourSeen, undefined);
+  assert.equal(PreferencesSchema.parse({ tourSeen: true }).tourSeen, true);
+  assert.equal(shouldShowTour(true), false);
+  assert.equal(shouldShowTour(false), true);
+  rememberTourShown();
+  // Closing the page before Skip or Finish must still count as the first visit.
+  assert.equal(shouldShowTour(false), false);
+  entries.set("my-mind-map:app-tour:v1", "dismissed");
+  assert.equal(shouldShowTour(false), false);
   assert.equal(entries.get("theme"), "dark");
 
   Object.defineProperty(globalThis, "localStorage", {
     configurable: true,
     get() { throw new Error("Browser storage unavailable"); },
   });
-  assert.equal(shouldShowTour(), true);
-  assert.doesNotThrow(dismissTour);
+  assert.equal(shouldShowTour(false), true);
+  assert.equal(shouldShowTour(true), false);
+  assert.doesNotThrow(rememberTourShown);
 } finally {
   if (original) Object.defineProperty(globalThis, "localStorage", original);
   else Reflect.deleteProperty(globalThis, "localStorage");

@@ -178,9 +178,9 @@
 }
 
 .app-tour-focus {
-  outline: 2px solid var(--mint);
+  outline: 3px solid var(--mint);
   outline-offset: 2px;
-  box-shadow: 0 0 0 6px color-mix(in srgb, var(--mint) 12%, transparent);
+  box-shadow: 0 0 0 8px color-mix(in srgb, var(--mint) 20%, transparent);
   scroll-margin: 10px;
 }
 

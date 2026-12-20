@@ -453,7 +453,9 @@ function NodeType({ value, disabled, onChange, meaning, onMeaning }: {
 }) {
   return (
     <>
-      <MeaningChoice value={meaning} onChange={onMeaning} disabled={disabled} />
+      <div data-tour-meaning>
+        <MeaningChoice value={meaning} onChange={onMeaning} disabled={disabled} />
+      </div>
       <div data-tour-structure>
         <div className="mb-1 text-sm">Structure</div>
         <Segmented<NodeKind>
@@ -629,6 +631,7 @@ export function NodeEditorForm({
           className={textareaClass}
           rows={4}
           value={definition}
+          data-tour-editor-definition
           onChange={(e) => setDefinition(e.target.value)}
           placeholder="Optional — add a definition whenever you're ready…"
         />
@@ -1314,6 +1317,7 @@ export function GroupEditorForm({
           className={textareaClass}
           rows={4}
           value={definition}
+          data-tour-editor-definition
           onChange={(e) => setDefinition(e.target.value)}
           placeholder="Describe what this group represents and how its nodes fit together…"
         />

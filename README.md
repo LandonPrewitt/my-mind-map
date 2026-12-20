@@ -6,7 +6,7 @@ Local-first, multi-subject interactive mind map application for learning any top
 
 The app tour opens on the first map load in each browser profile. Create a map for your subject or preview the process without making changes. You can keep as many maps as you need. Choose the compass in the map header to replay the tour. Escape or Skip tour dismisses it. Finishing or skipping is remembered in browser storage.
 
-The animated examples let you pick out words, try different arrow directions and move Earth around the Sun. Use **Minimize tour** while you work, then **Resume tour** to pick up where you left off. The tour follows your device's reduced-motion preference.
+The animated examples let you pick out words, try different arrow directions and move Earth around the Sun. Use **Minimize tour** while you work, then **Resume tour** to pick up where you left off. Each tip appears beside the highlighted control. The tour opens relevant questions and scrolls to the field it describes. The tour follows your device's reduced-motion preference.
 
 1. Choose **New mind map**, name the topic and press Enter. Outside the tour, **More options** lets you customize the folder, group and starter node.
 2. Double-click empty space on the grid to create a node. Type a name and press Enter. Use the pencil to edit its properties or turn it into a group.

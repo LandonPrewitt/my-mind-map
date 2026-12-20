@@ -1,5 +1,6 @@
+import { arrow, autoUpdate, flip, hide, offset, shift, size, useFloating } from "@floating-ui/react-dom";
 import { motion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeftIcon } from "./components/icons/arrow-left";
 import { ArrowRightIcon } from "./components/icons/arrow-right";
 import { CheckIcon } from "./components/icons/check";
@@ -9,11 +10,13 @@ import { MinimizeIcon } from "./components/icons/minimize";
 import { Button } from "./components/ui/Button";
 import { Dialog } from "./components/ui/Dialog";
 import { IconButton } from "./components/ui/IconButton";
-import { steps } from "./appTour";
+import { steps, tourHint } from "./appTour";
 import { TourIllustration } from "./TourIllustration";
 
 interface TourProps {
   index: number;
+  small: boolean;
+  setSmall: (small: boolean) => void;
   disk: boolean;
   editable: boolean;
   questionsOpen: boolean;
@@ -23,46 +26,105 @@ interface TourProps {
   onStep: (index: number) => void;
 }
 
-// The pane swaps the selected prompt for extraction tools as the user works.
-function useHighlight(targets?: string[]) {
-  const [naming, setNaming] = useState(false);
-  useEffect(() => {
-    setNaming(false);
-    if (!targets) return;
-    const pane = document.body;
+const showQuestions = ["show-questions"];
+
+// Follow the real control as forms open, selections change and panels animate.
+function useTourTarget(targets?: string[]) {
+  const [target, setTarget] = useState<{ name: string; element: HTMLElement }>();
+  useLayoutEffect(() => {
+    if (!targets) {
+      setTarget(undefined);
+      return;
+    }
     let active: HTMLElement | undefined;
+    let frame = 0;
+    let settle = 0;
+    const reveal = () => active?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    function revealAfterLayout() {
+      reveal();
+      window.clearTimeout(settle);
+      // Disclosures and responsive side panels can keep moving after mount.
+      settle = window.setTimeout(reveal, 500);
+    }
+    window.addEventListener("resize", revealAfterLayout);
+    const resize = new ResizeObserver(revealAfterLayout);
     function update() {
-      const next = targets
-        ?.map(name => pane.querySelector<HTMLElement>(`[data-tour-${name}]`))
-        .find(el => el?.getClientRects().length && !el.closest("[inert]"));
-      if (active === next) return;
+      const match = targets?.map(name => ({
+        name,
+        element: document.querySelector<HTMLElement>(`[data-tour-${name}]`),
+      })).find(({ element }) => element?.getClientRects().length && !element.closest("[inert], [hidden]"));
+      if (active === match?.element && active) return;
       active?.classList.remove("app-tour-focus");
-      active = next ?? undefined;
-      setNaming(!!active?.hasAttribute("data-tour-node-name"));
+      active = match?.element ?? undefined;
+      setTarget(active && match ? { name: match.name, element: active } : undefined);
       active?.classList.add("app-tour-focus");
-      active?.scrollIntoView({ block: "nearest" });
+      resize.disconnect();
+      if (active) {
+        for (let parent = active.parentElement; parent; parent = parent.parentElement) {
+          if (getComputedStyle(parent).overflowY === "auto") resize.observe(parent);
+        }
+        resize.observe(document.documentElement);
+        revealAfterLayout();
+      }
     }
     update();
-    const observer = new MutationObserver(update);
-    observer.observe(pane, { childList: true, subtree: true, attributeFilter: ["inert", "hidden"] });
+    const observer = new MutationObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(update);
+    });
+    observer.observe(document.body, {
+      childList: true, subtree: true, attributeFilter: ["inert", "hidden", "aria-expanded", ...targets.map(name => "data-tour-" + name)],
+    });
     return () => {
+      window.removeEventListener("resize", revealAfterLayout);
+      resize.disconnect();
       observer.disconnect();
+      cancelAnimationFrame(frame);
+      window.clearTimeout(settle);
       active?.classList.remove("app-tour-focus");
     };
   }, [targets]);
-  return naming;
+  return target;
 }
 
-export function AppTour({ index, disk, editable, questionsOpen, questionCount, onStep, onCreate, onClose }: TourProps) {
-  const [small, setSmall] = useState(false);
+function useTourPosition(element?: HTMLElement) {
+  const pointer = useRef<HTMLDivElement>(null);
+  const { refs, floatingStyles, placement, middlewareData, isPositioned } = useFloating({
+    open: !!element,
+    elements: { reference: element ?? null },
+    strategy: "fixed",
+    placement: "right",
+    // Side panels enter with a transform, which does not trigger a resize.
+    whileElementsMounted: (reference, floating, update) =>
+      autoUpdate(reference, floating, update, { animationFrame: true }),
+    middleware: [
+      offset(17),
+      flip({ padding: 10, crossAxis: false, fallbackAxisSideDirection: "end" }),
+      shift({ padding: 10 }),
+      size({
+        padding: 10,
+        apply({ elements, availableHeight }) {
+          elements.floating.style.maxHeight = Math.max(100, availableHeight) + "px";
+        },
+      }),
+      arrow({ element: pointer, padding: 18 }),
+      hide(),
+    ],
+  });
+  const edge = { right: "left", left: "right", top: "bottom", bottom: "top" }[placement.split("-")[0]]!;
+  const pointerStyle = { left: middlewareData.arrow?.x, top: middlewareData.arrow?.y, [edge]: -7 };
+  return { refs, floatingStyles, pointer, pointerStyle, isPositioned, clipped: middlewareData.hide?.referenceHidden };
+}
+
+export function AppTour({ index, small, setSmall, disk, editable, questionsOpen, questionCount, onStep, onCreate, onClose }: TourProps) {
   const next = useRef<HTMLButtonElement>(null);
   const step = steps[index];
   const last = index === steps.length - 1;
   const panel = useRef<HTMLElement>(null);
-  const naming = useHighlight(!small && (!step.questions || editable && questionsOpen) ? step.targets : undefined);
-  const nameNode = step.scene === "node" && naming;
-  const details = nameNode || step.scene === "properties" || step.scene === "sources";
-  const grid = !nameNode && ["node", "direction", "navigate", "path"].includes(step.scene);
+  const targets = step.questions && !questionsOpen ? showQuestions : step.targets;
+  const target = useTourTarget(!small && (editable || !step.questions) ? targets : undefined);
+  const { refs, floatingStyles, pointer, pointerStyle, isPositioned, clipped } = useTourPosition(target?.element);
+  const hint = tourHint(step.scene, target?.name);
   useEffect(() => {
     panel.current?.scrollTo(0, 0);
     if (index && !small) next.current?.focus({ preventScroll: true });
@@ -73,7 +135,7 @@ export function AppTour({ index, disk, editable, questionsOpen, questionCount, o
       <motion.span key={index} animate={{ rotate: [0, 68, -16, 0] }} transition={{ duration: .8 }}>
         <CompassIcon size={18} aria-hidden="true" />
       </motion.span>
-      {index && !editable ? "Example tour" : "App tour"}
+      {index && !target && !last ? "Example tour" : "App tour"}
       <span className="ml-auto text-xs font-medium text-muted tabular-nums">{index + 1} of {steps.length}</span>
       {!!index && <IconButton label="Minimize tour" icon={MinimizeIcon} variant="ghost" size="sm" onClick={() => setSmall(true)} />}
     </div>
@@ -89,9 +151,9 @@ export function AppTour({ index, disk, editable, questionsOpen, questionCount, o
       <div aria-live="polite" aria-atomic="true">
         <motion.div key={step.title} initial={{ opacity: 0, y: 10, rotate: -1.5 }} animate={{ opacity: 1, y: 0, rotate: 0 }} transition={{ type: "spring", stiffness: 360, damping: 26 }}>
           <TourIllustration scene={step.scene} />
-          <h2 className="mt-4 font-serif text-2xl max-[880px]:mt-2 max-[880px]:text-xl leading-tight tracking-tight">{index === 0 && editable ? "Start with a mind map" : nameNode ? "Give your node a name" : step.title}</h2>
+          <h2 className="mt-4 font-serif text-2xl max-[880px]:mt-2 max-[880px]:text-xl leading-tight tracking-tight">{index === 0 && editable ? "Start with a mind map" : hint?.title ?? step.title}</h2>
           <p className="mt-2 text-[15px] leading-relaxed text-muted max-[880px]:text-sm">
-            {nameNode ? "Try Gravity. Press Enter to save the name. Everything else can wait." : step.text}
+            {hint?.text ?? step.text}
           </p>
           {!index && !disk && <p className="mt-3 text-sm text-muted">This demo is read-only. Follow the example here or run the app locally to create maps.</p>}
           {step.scene === "ask" && editable && questionCount > 0 && <p className="mt-2 text-sm text-accent">{questionCount} {questionCount === 1 ? "question" : "questions"} on this map</p>}
@@ -119,28 +181,44 @@ export function AppTour({ index, disk, editable, questionsOpen, questionCount, o
     </Button>
   );
 
+  // Let the user scroll away without leaving an arrow pointing at unrelated content.
+  const offscreen = target && clipped;
   return (
-    <motion.section layout="position" ref={panel} initial={{ opacity: 0, scale: 0.96, y: 12 }} animate={{ opacity: 1, scale: 1, y: 0 }}
-      transition={{ type: "spring", stiffness: 340, damping: 25 }}
-      aria-label="App tour" className={`fixed ${details ? "left-3" : "right-3"} ${grid ? "top-3 min-[881px]:top-auto min-[881px]:bottom-3" : "bottom-3"} z-350 max-h-[calc(100dvh-24px)] w-[min(356px,100vw-24px)] overflow-auto rounded-2xl border border-line bg-surface p-4 shadow-popover max-[880px]:max-h-[48dvh] max-[880px]:p-3`}
-      onKeyDown={event => {
-        event.stopPropagation();
-        if (event.key === "Escape") onClose();
-        if (event.target instanceof HTMLInputElement) return;
-        if (event.key === "ArrowRight") next.current?.click();
-        if (event.key === "ArrowLeft") onStep(index - 1);
-      }}>
-      {heading}
-      <div className="mt-2">{body}</div>
-      {step.questions && editable && !questionsOpen && <Button size="sm" className="mt-2" onClick={() => onStep(index)}>Open Questions</Button>}
-      <div className="sticky -bottom-4 max-[880px]:-bottom-3 -mx-1 mt-2 flex items-center gap-2 bg-surface py-2">
-        <Button variant="ghost" onClick={onClose}>Skip tour</Button>
-        <IconButton className="ml-auto" label="Back" icon={ArrowLeftIcon} onClick={() => onStep(index - 1)} />
-        <Button ref={next} icon={last ? CheckIcon : ArrowRightIcon} variant="solid"
-          className={last ? "" : "flex-row-reverse"} onClick={() => last ? onClose() : onStep(index + 1)}>
-          {last ? "Finish" : "Next"}
+    <>
+      {offscreen && (
+        <Button variant="solid" className="fixed right-4 bottom-4 z-350 shadow-popover" icon={CompassIcon}
+          onClick={() => target.element.scrollIntoView({ block: "center", inline: "nearest" })}>
+          Return to tour step
         </Button>
+      )}
+      <div ref={refs.setFloating} className="z-350 w-[min(356px,100vw-24px)]"
+        style={target ? { ...floatingStyles, visibility: isPositioned && !offscreen ? "visible" : "hidden" }
+          : { position: "fixed", top: "50%", left: "50%", transform: "translate(-50%, -50%)", maxHeight: "calc(100dvh - 24px)" }}>
+        {target && <div aria-hidden="true" ref={pointer} style={pointerStyle}
+          className="absolute size-3.5 rotate-45 border border-accent bg-accent" />}
+        <motion.section ref={panel} initial={{ opacity: 0, scale: 0.96, y: 12 }} animate={{ opacity: 1, scale: 1, y: 0 }}
+          transition={{ type: "spring", stiffness: 340, damping: 25 }}
+          aria-label="App tour" className="relative max-h-[inherit] overflow-auto rounded-2xl border border-line bg-surface p-4 shadow-popover max-[880px]:p-3"
+          onKeyDown={event => {
+            event.stopPropagation();
+            if (event.key === "Escape") onClose();
+            if (event.target instanceof HTMLInputElement) return;
+            if (event.key === "ArrowRight") next.current?.click();
+            if (event.key === "ArrowLeft") onStep(index - 1);
+          }}>
+          {heading}
+          <div className="mt-2">{body}</div>
+          {step.questions && editable && !questionsOpen && <Button size="sm" className="mt-2" onClick={() => onStep(index)}>Open Questions</Button>}
+          <div className="sticky -bottom-4 max-[880px]:-bottom-3 -mx-1 mt-2 flex items-center gap-2 bg-surface py-2">
+            <Button variant="ghost" onClick={onClose}>Skip tour</Button>
+            <IconButton className="ml-auto" label="Back" icon={ArrowLeftIcon} onClick={() => onStep(index - 1)} />
+            <Button ref={next} icon={last ? CheckIcon : ArrowRightIcon} variant="solid"
+              className={last ? "" : "flex-row-reverse"} onClick={() => last ? onClose() : onStep(index + 1)}>
+              {last ? "Finish" : "Next"}
+            </Button>
+          </div>
+        </motion.section>
       </div>
-    </motion.section>
+    </>
   );
 }

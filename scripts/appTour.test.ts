@@ -1,5 +1,5 @@
 ﻿import assert from "node:assert/strict";
-import { afterQuestionSave, dismissTour, shouldShowTour, steps } from "../src/appTour";
+import { afterQuestionSave, dismissTour, shouldShowTour, steps, tourHint } from "../src/appTour";
 
 assert.deepEqual(steps.map(step => step.scene), [
   "map", "node", "properties", "sources", "ask", "answer", "pieces", "link",
@@ -21,6 +21,13 @@ assert.equal(afterQuestionSave(-1, open, answered), -1);
 const link = steps.findIndex(step => step.scene === "link");
 assert.equal(afterQuestionSave(link, answered, answered), link);
 assert.equal(afterQuestionSave(link, answered, [{ ...answered[0], relationshipIds: ["orbits"] }]), link + 1);
+
+const definition = steps.find(step => step.scene === "define")!;
+assert.deepEqual(definition.targets?.slice(0, 2), ["save-definitions", "definition"]);
+assert.match(tourHint("define", "node-chip")!.text, /already have definitions/);
+assert.match(tourHint("define", "new-question")!.text, /write down/);
+assert.equal(tourHint("define", "definition"), undefined);
+assert.match(tourHint("link", "extract-link")!.text, /Choose Link/);
 
 const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
 try {

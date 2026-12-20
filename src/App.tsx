@@ -103,6 +103,7 @@ type LoadedGraphState = {
 };
 
 export default function App() {
+  const [tourMinimized, setTourMinimized] = useState(false);
   const [tourIndex, setTourIndex] = useState(() => shouldShowTour() ? 0 : -1);
   const [clipboard, setClipboard] = useState<NodeClipboard | null>(null);
   const [graphs, setGraphs] = useState<GraphSummary[]>([]);
@@ -356,6 +357,7 @@ export default function App() {
         moves={loaded.moves}
         onSaveBundle={handleSaveBundle}
         onNodeSaved={handleNodeSaved}
+        tourScene={canEdit && !tourMinimized ? steps[tourIndex]?.scene : undefined}
         userState={loaded.userState ?? defaultSubjectState()}
         onUpdateUserState={handleUpdateUserState}
         saved={saved}
@@ -512,7 +514,7 @@ export default function App() {
                 label="Show app tour"
                 tooltipSide="bottom"
                 disabled={busy || !loaded || !!error}
-                onClick={() => setTourIndex(0)}
+                onClick={() => { setTourMinimized(false); setTourIndex(0); }}
               />
             )}
             <DarkContext.Provider value={isDark}>
@@ -541,6 +543,8 @@ export default function App() {
       {tourIndex >= 0 && loaded && loaded.slug === activeSlug && isMap && !loading && !error && !creatingGraph && !renamingGraph && (
         <AppTour
           index={tourIndex}
+          small={tourMinimized}
+          setSmall={setTourMinimized}
           disk={storageMode === "disk"}
           editable={canEdit}
           questionsOpen={prefs.questionsOpen}

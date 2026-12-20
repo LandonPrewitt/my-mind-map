@@ -37,7 +37,7 @@ export const steps: TourStep[] = [
     scene: "node",
     title: "Try making a node",
     text: "A node is one idea or thing on your map. Double-click an empty spot on the grid or choose Add node.",
-    targets: ["node-name", "grid", "add-node"],
+    targets: ["node-name", "add-node"],
   },
   {
     scene: "properties",
@@ -49,43 +49,43 @@ export const steps: TourStep[] = [
     scene: "sources",
     title: "Add details when you need them",
     text: "Choose Concept for an idea or Thing for a specific example. Definitions, aliases, tags, sources, files, visuals and study questions can wait. Save changes when ready.",
-    targets: ["aliases", "edit"],
+    targets: ["meaning", "edit"],
   },
   {
     scene: "ask", questions: true,
     title: "Start with one question",
     text: "Choose + in Questions. Type one thing you wonder about and select Add question. Keep adding questions as they occur to you.",
-    targets: ["composer", "new-question"],
+    targets: ["create-question", "composer", "new-question"],
   },
   {
     scene: "answer", questions: true,
     title: "Try a short answer",
     text: "Open the question, write what you know and choose Mark answered. You can change your answer as you learn more.",
-    targets: ["answer", "phrases", "prompt"],
+    targets: ["mark-answered", "answer", "saved-answer", "prompt", "new-question"],
   },
   {
     scene: "pieces", questions: true,
     title: "Turn words into nodes",
     text: "Highlight a name like Earth in the question or answer. Choose Node, then Thing and Create node. Repeat for Sun. Existing names link automatically.",
-    targets: ["extract", "phrases", "prompt"],
+    targets: ["extract-node", "extract", "phrases", "prompt", "new-question"],
   },
   {
     scene: "link", questions: true,
     title: "Connect two nodes",
     text: "In the answer, highlight a word like “orbits” and choose Link. Choose Earth under From and Sun under To. Select Create link.",
-    targets: ["extract", "link", "phrases", "prompt"],
+    targets: ["extract-link", "extract", "saved-answer", "answer", "phrases", "prompt", "new-question"],
   },
   {
     scene: "together", questions: true,
     title: "See your question on the map",
     text: "Select the question to highlight its nodes on the grid. Open a linked node to explore its connections. What new question comes to mind?",
-    targets: ["linked", "prompt"],
+    targets: ["node-chip", "phrases", "prompt", "new-question"],
   },
   {
     scene: "define", questions: true,
     title: "Define what you discover",
     text: "Under Undefined nodes, explain each idea in your own words and choose Save. You can also edit a definition later with the pencil.",
-    targets: ["definitions", "phrases", "prompt"],
+    targets: ["save-definitions", "definition", "node-chip", "editor-definition", "phrases", "prompt", "new-question"],
   },
   {
     scene: "direction",
@@ -97,7 +97,7 @@ export const steps: TourStep[] = [
     scene: "navigate",
     title: "Explore the grid",
     text: "Drag empty space to move. Pinch or scroll to zoom. Click the zoom percentage to fit the map, or search for a name or #tag.",
-    targets: ["zoom"],
+    targets: ["fit"],
   },
   {
     scene: "path",
@@ -126,4 +126,51 @@ export function afterQuestionSave(index: number, before: Progress[], after: Prog
     if (after.some(q => open.has(q.id) && q.answer?.trim())) return index + 1;
   }
   return index;
+}
+
+// Give the learner the next available action when the view changes mid-step.
+export function tourHint(scene: Scene, target?: string) {
+  switch (target) {
+    case "structure":
+      return { title: "One node or a group?", text: "Keep Single item for one idea. Choose Group to let this node hold other nodes, like Planets holding Earth and Mars." };
+    case "answer":
+      if (scene === "link") return { title: "Find a connection", text: "Highlight the words in your answer that connect two ideas, then choose Link." };
+      return { title: "Try a short answer", text: "Write what you know here. You can revise your answer as you learn." };
+    case "node-name":
+      return { title: "Give your node a name", text: "Try Gravity. Press Enter to save the name. Everything else can wait." };
+    case "edit":
+      return { title: "Open your node", text: "Choose the pencil to see the properties you can change." };
+    case "show-questions":
+      return { title: "Show your questions", text: "Open Questions to pick up where you left off." };
+    case "new-question":
+      return { title: "Start with one question", text: "Choose + to write down something you want to understand." };
+    case "composer":
+      return { title: "What are you curious about?", text: "Type one question here. You can add more as they come to you." };
+    case "create-question":
+      return { title: "Keep this question", text: "Choose Add question when you are ready to try an answer." };
+    case "prompt":
+      return { title: "Open a question", text: "Select this question to reveal its answer and linked nodes." };
+    case "mark-answered":
+      return { title: "Save your answer", text: "Save what you know now. You can revise your answer as you learn." };
+    case "saved-answer":
+      if (scene === "answer") return { title: "Here is your answer", text: "You can revise it with the pencil. Next, look for ideas to turn into nodes." };
+      break;
+    case "extract-node":
+      return { title: "Make this a node", text: "Choose Node to add the selected words to your map." };
+    case "extract-link":
+      return { title: "Make this a relationship", text: "Choose Link to connect two nodes with the words you selected." };
+    case "node-chip":
+      if (scene === "define") return { title: "Revisit a definition", text: "These nodes already have definitions. Open one and use the pencil to revise it." };
+      return { title: "Your question is on the map", text: "Open this linked node to see its connections on the grid." };
+    case "editor-definition":
+      return { title: "Define your node", text: "Explain the idea here in your own words, then save your changes." };
+    case "save-definitions":
+      return { title: "Save your definition", text: "Choose Save to add what you have learned to the node." };
+    case "phrases":
+      if (scene === "link") return { title: "Find a connection", text: "Highlight the words that connect two ideas in this question, then choose Link." };
+      if (scene !== "pieces") return { title: "Start with a node", text: "This question has no linked nodes yet. Highlight a phrase and choose Node to create one." };
+      break;
+    case "directed":
+      return { title: "Follow the arrows", text: "Try this switch to see which routes are possible when you follow the direction of each link." };
+  }
 }

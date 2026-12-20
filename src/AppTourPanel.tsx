@@ -10,6 +10,7 @@ import { Button } from "./components/ui/Button";
 import { Dialog } from "./components/ui/Dialog";
 import { IconButton } from "./components/ui/IconButton";
 import { steps } from "./appTour";
+import { TourIllustration } from "./TourIllustration";
 
 interface TourProps {
   index: number;
@@ -25,11 +26,13 @@ interface TourProps {
 // The pane swaps the selected prompt for extraction tools as the user works.
 function useHighlight(targets?: string[]) {
   useEffect(() => {
-    const pane = document.querySelector("[data-tour-questions]");
-    if (!pane || !targets) return;
+    if (!targets) return;
+    const pane = document.body;
     let active: HTMLElement | undefined;
     function update() {
-      const next = targets?.map(name => pane?.querySelector<HTMLElement>(`[data-tour-${name}]`)).find(Boolean);
+      const next = targets
+        ?.map(name => pane.querySelector<HTMLElement>(`[data-tour-${name}]`))
+        .find(el => el?.getClientRects().length && !el.closest("[inert]"));
       if (active === next) return;
       active?.classList.remove("app-tour-focus");
       active = next ?? undefined;
@@ -38,7 +41,7 @@ function useHighlight(targets?: string[]) {
     }
     update();
     const observer = new MutationObserver(update);
-    observer.observe(pane, { childList: true, subtree: true });
+    observer.observe(pane, { childList: true, subtree: true, attributeFilter: ["inert", "hidden"] });
     return () => {
       observer.disconnect();
       active?.classList.remove("app-tour-focus");
@@ -51,14 +54,20 @@ export function AppTour({ index, disk, editable, questionsOpen, questionCount, o
   const next = useRef<HTMLButtonElement>(null);
   const step = steps[index];
   const last = index === steps.length - 1;
-  useHighlight(editable && questionsOpen && !small ? step.targets : undefined);
+  const panel = useRef<HTMLElement>(null);
+  const details = step.scene === "properties" || step.scene === "sources";
+  const grid = ["direction", "navigate", "path"].includes(step.scene);
+  useHighlight(!small && (!step.questions || editable && questionsOpen) ? step.targets : undefined);
   useEffect(() => {
+    panel.current?.scrollTo(0, 0);
     if (index && !small) next.current?.focus({ preventScroll: true });
   }, [index, small]);
 
   const heading = (
     <div className="flex items-center gap-2 font-sans text-sm font-semibold text-accent">
-      <CompassIcon size={18} aria-hidden="true" />
+      <motion.span key={index} animate={{ rotate: [0, 68, -16, 0] }} transition={{ duration: .8 }}>
+        <CompassIcon size={18} aria-hidden="true" />
+      </motion.span>
       {index && !editable ? "Example tour" : "App tour"}
       <span className="ml-auto text-xs font-medium text-muted tabular-nums">{index + 1} of {steps.length}</span>
       {!!index && <IconButton label="Minimize tour" icon={MinimizeIcon} variant="ghost" size="sm" onClick={() => setSmall(true)} />}
@@ -73,13 +82,10 @@ export function AppTour({ index, disk, editable, questionsOpen, questionCount, o
         ))}
       </div>
       <div aria-live="polite" aria-atomic="true">
-        <motion.div key={step.title} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ type: "spring", stiffness: 360, damping: 26 }}>
-          <h2 className="mt-4 font-serif text-2xl leading-tight tracking-tight">{index === 0 && editable ? "Start with a mind map" : step.title}</h2>
-          <p className="mt-2 text-[15px] leading-relaxed text-muted">{step.text}</p>
-          <div className="mt-3 rounded-card bg-accent/7 px-3 py-2 text-sm leading-relaxed">
-            <span className="block text-xs font-semibold text-accent">Example</span>
-            {step.example}
-          </div>
+        <motion.div key={step.title} initial={{ opacity: 0, y: 10, rotate: -1.5 }} animate={{ opacity: 1, y: 0, rotate: 0 }} transition={{ type: "spring", stiffness: 360, damping: 26 }}>
+          <TourIllustration scene={step.scene} />
+          <h2 className="mt-4 font-serif text-2xl max-[880px]:mt-2 max-[880px]:text-xl leading-tight tracking-tight">{index === 0 && editable ? "Start with a mind map" : step.title}</h2>
+          <p className="mt-2 text-[15px] leading-relaxed text-muted max-[880px]:text-sm">{step.text}</p>
           {!index && !disk && <p className="mt-3 text-sm text-muted">This demo is read-only. Follow the example here or run the app locally to create maps.</p>}
           {index === 1 && editable && questionCount > 0 && <p className="mt-2 text-sm text-accent">{questionCount} {questionCount === 1 ? "question" : "questions"} on this map</p>}
         </motion.div>
@@ -107,19 +113,20 @@ export function AppTour({ index, disk, editable, questionsOpen, questionCount, o
   );
 
   return (
-    <motion.section initial={{ opacity: 0, scale: 0.96, y: 12 }} animate={{ opacity: 1, scale: 1, y: 0 }}
+    <motion.section layout="position" ref={panel} initial={{ opacity: 0, scale: 0.96, y: 12 }} animate={{ opacity: 1, scale: 1, y: 0 }}
       transition={{ type: "spring", stiffness: 340, damping: 25 }}
-      aria-label="App tour" className="fixed right-3 bottom-3 z-350 max-h-[calc(100dvh-24px)] w-[min(356px,100vw-24px)] overflow-auto rounded-2xl border border-line bg-surface p-4 shadow-popover max-[880px]:max-h-[46dvh]"
+      aria-label="App tour" className={`fixed ${details ? "left-3" : "right-3"} ${grid ? "top-3 min-[881px]:top-auto min-[881px]:bottom-3" : "bottom-3"} z-350 max-h-[calc(100dvh-24px)] w-[min(356px,100vw-24px)] overflow-auto rounded-2xl border border-line bg-surface p-4 shadow-popover max-[880px]:max-h-[48dvh] max-[880px]:p-3`}
       onKeyDown={event => {
         event.stopPropagation();
         if (event.key === "Escape") onClose();
+        if (event.target instanceof HTMLInputElement) return;
         if (event.key === "ArrowRight") next.current?.click();
         if (event.key === "ArrowLeft") onStep(index - 1);
       }}>
       {heading}
       <div className="mt-2">{body}</div>
-      {editable && !questionsOpen && <Button size="sm" className="mt-2" onClick={() => onStep(index)}>Open Questions</Button>}
-      <div className="sticky -bottom-4 -mx-1 mt-2 flex items-center gap-2 bg-surface py-2">
+      {step.questions && editable && !questionsOpen && <Button size="sm" className="mt-2" onClick={() => onStep(index)}>Open Questions</Button>}
+      <div className="sticky -bottom-4 max-[880px]:-bottom-3 -mx-1 mt-2 flex items-center gap-2 bg-surface py-2">
         <Button variant="ghost" onClick={onClose}>Skip tour</Button>
         <IconButton className="ml-auto" label="Back" icon={ArrowLeftIcon} onClick={() => onStep(index - 1)} />
         <Button ref={next} icon={last ? CheckIcon : ArrowRightIcon} variant="solid"

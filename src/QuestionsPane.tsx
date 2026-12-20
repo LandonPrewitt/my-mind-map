@@ -1031,6 +1031,7 @@ function QuestionItem({
       {/* Card summary row */}
       <button
         type="button"
+        data-tour-prompt
         aria-expanded={selected}
         onClick={onToggleSelect}
         className="flex w-full cursor-pointer flex-col gap-1.5 rounded-card bg-transparent px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"

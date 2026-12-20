@@ -1,5 +1,12 @@
 ﻿import assert from "node:assert/strict";
-import { dismissTour, shouldShowTour } from "../src/appTour";
+import { dismissTour, shouldShowTour, steps } from "../src/appTour";
+
+assert.deepEqual(steps.map(step => step.scene), [
+  "map", "ask", "pieces", "link", "define", "answer",
+  "properties", "sources", "direction", "navigate", "path", "visual",
+]);
+assert.deepEqual(steps.filter(step => step.questions).map(step => step.scene),
+  ["ask", "pieces", "link", "define", "answer"]);
 
 const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
 try {

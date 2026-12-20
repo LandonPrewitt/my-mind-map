@@ -6,10 +6,16 @@ Local-first, multi-subject interactive mind map application for learning any top
 
 The app tour opens on the first map load in each browser profile. Create a map for your subject or preview the process without making changes. You can keep as many maps as you need. Choose the compass in the map header to replay the tour. Escape or Skip tour dismisses it. Finishing or skipping is remembered in browser storage.
 
+The animated examples let you pick out words, try different arrow directions and move Earth around the Sun. Use **Minimize tour** while you work, then **Resume tour** to pick up where you left off. The tour follows your device's reduced-motion preference.
+
 1. In **Questions**, add every question that comes to mind, one at a time. Leave them unanswered while you investigate.
 2. Highlight a phrase in a question and choose **Node**. A general idea is a Concept, and a specific example is a Thing. Repeat for each piece you need to understand.
 3. Highlight the words connecting two nodes and choose **Link**. Check the direction and name the relationship.
 4. Research each piece. In **Undefined nodes**, write a definition and choose **Save** even while the question remains open. Return to the question to record your answer and add any new questions it raises.
+5. Select a node and use the pencil to edit its definition, grouping, aliases, tags, sources and study question.
+6. Try **Add relationship**, navigate the grid, then use **Find path** to trace the shortest chain between two nodes. Finish by trying an interactive visual.
+
+### Map controls
 
 - Search for a node, group or `#tag`. Exact names appear first. In the path finder, search fills the start if it is empty, then the destination.
 - **All links** shows every connection. **Concepts** and **Things** keep connections where both ends have that meaning.

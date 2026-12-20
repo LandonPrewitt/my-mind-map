@@ -1539,6 +1539,7 @@ export default function Graph({
   function editButton(label: string, onClick: () => void) {
     return (
       <IconButton
+        data-tour-edit
         icon={SquarePenIcon}
         label={label}
         variant="ghost"
@@ -2498,6 +2499,7 @@ export default function Graph({
         {canEdit && (
           <IconButton
             icon={LinkIcon}
+            data-tour-relationship
             label="Add relationship"
             variant="ghost" tooltipSide="bottom"
             pressed={editorMode?.kind === "add-rel"}
@@ -2514,6 +2516,7 @@ export default function Graph({
         )}
         <IconButton
           icon={RouteIcon}
+          data-tour-path
           label="Find path"
           tooltip="Find the shortest chain of relationships between two nodes"
           variant="ghost" tooltipSide="bottom"
@@ -2626,6 +2629,7 @@ export default function Graph({
               />
               <IconButton
                 icon={ArrowBigRightIcon}
+                data-tour-directed
                 label="Follow arrows only"
                 tooltip="Follow arrows only in their forward direction"
                 size="lg"

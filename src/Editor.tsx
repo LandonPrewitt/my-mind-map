@@ -648,6 +648,7 @@ export function NodeEditorForm({
       <Field label="Aliases">
         <input
           className={fieldClass}
+          data-tour-aliases
           value={aliases}
           onChange={(e) => setAliases(e.target.value)}
           placeholder="e.g. Multi-head attention, …"

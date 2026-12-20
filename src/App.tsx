@@ -17,7 +17,7 @@ import { SquarePenIcon } from "./components/icons/square-pen";
 import { NewGraphModal, RenameGraphModal } from "./Editor";
 import { buildGraphModelWithLayout, type GraphModel } from "./engine/graphModel";
 import { AppTour } from "./AppTourPanel";
-import { dismissTour, shouldShowTour } from "./appTour";
+import { dismissTour, shouldShowTour, steps } from "./appTour";
 import { CompassIcon } from "./components/icons/compass";
 import Graph from "./Graph";
 import { Notebook } from "./Notebook";
@@ -302,7 +302,9 @@ export default function App() {
 
   function moveTour(index: number, editable: boolean) {
     setTourIndex(index);
-    if (index > 0 && editable) setPrefs(prev => ({ ...prev, questionsOpen: true }));
+    if (editable && (steps[index].questions || steps[tourIndex]?.questions)) {
+      setPrefs(prev => ({ ...prev, questionsOpen: !!steps[index].questions }));
+    }
   }
 
   const toggleTheme = () => {

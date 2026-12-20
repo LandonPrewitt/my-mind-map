@@ -4,6 +4,13 @@ Local-first, multi-subject interactive mind map application for learning any top
 
 ## Finding your way around
 
+The app tour opens on the first map load in each browser profile. Create a map for your subject or preview the process without making changes. You can keep as many maps as you need. Choose the compass in the map header to replay the tour. Escape or Skip tour dismisses it. Finishing or skipping is remembered in browser storage.
+
+1. In **Questions**, add every question that comes to mind, one at a time. Leave them unanswered while you investigate.
+2. Highlight a phrase in a question and choose **Node**. A general idea is a Concept, and a specific example is a Thing. Repeat for each piece you need to understand.
+3. Highlight the words connecting two nodes and choose **Link**. Check the direction and name the relationship.
+4. Research each piece. In **Undefined nodes**, write a definition and choose **Save** even while the question remains open. Return to the question to record your answer and add any new questions it raises.
+
 - Search for a node, group or `#tag`. Exact names appear first. In the path finder, search fills the start if it is empty, then the destination.
 - **All links** shows every connection. **Concepts** and **Things** keep connections where both ends have that meaning.
 - Drag empty space to pan, or pinch with two fingers to zoom and pan together. Click the zoom percentage to fit the current view.
@@ -80,6 +87,6 @@ The local server reads each map's files in parallel and lists maps in batches of
 
 Pan and zoom move a padded SVG immediately. React refreshes visible nodes, label sizes and arrows as the view moves beyond the padding, changes scale substantially or comes to rest. Questions reuse name and alias patterns while you type, and notebook searches reuse sorted entries and searchable text.
 
-With the demo freshly loaded in an isolated Playwright CLI session, run `playwright-cli run-code --filename=scripts/benchmark-camera.js` in that session. Use the same browser, viewport and build for both runs. The script alternates small wheel events, discards six warmups, measures 60 updates and checks for zoom drift. It reports time to update the DOM transform and time between animation frames in milliseconds. Neither measures physical display latency.
+With the demo freshly loaded in an isolated Playwright CLI session, skip the app tour if visible, then run `playwright-cli run-code --filename=scripts/benchmark-camera.js` in that session. Use the same browser, viewport and build for both runs. The script alternates small wheel events, discards six warmups, measures 60 updates and checks for zoom drift. It reports time to update the DOM transform and time between animation frames in milliseconds. Neither measures physical display latency.
 
 Set `KG_DATA_DIR` to a temporary folder to run the app without touching your own maps. Coding agents should follow [AGENTS.md](AGENTS.md).

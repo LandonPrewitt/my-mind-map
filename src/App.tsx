@@ -16,6 +16,9 @@ import { renameGraph } from "./engine/renameGraph";
 import { SquarePenIcon } from "./components/icons/square-pen";
 import { NewGraphModal, RenameGraphModal } from "./Editor";
 import { buildGraphModelWithLayout, type GraphModel } from "./engine/graphModel";
+import { AppTour } from "./AppTourPanel";
+import { dismissTour, shouldShowTour } from "./appTour";
+import { CompassIcon } from "./components/icons/compass";
 import Graph from "./Graph";
 import { Notebook } from "./Notebook";
 import type { DatasetBundle, Preferences, SubjectUserState } from "./schema";
@@ -100,6 +103,7 @@ type LoadedGraphState = {
 };
 
 export default function App() {
+  const [tourIndex, setTourIndex] = useState(() => shouldShowTour() ? 0 : -1);
   const [clipboard, setClipboard] = useState<NodeClipboard | null>(null);
   const [graphs, setGraphs] = useState<GraphSummary[]>([]);
   const [storageMode, setStorageMode] = useState<StorageMode>("disk");
@@ -290,10 +294,16 @@ export default function App() {
 
   const handleCreateGraph = async (input: CreateGraphInput) => {
     const { slug } = await createLocalGraph(input);
-    setCreatingGraph(false);
     await refreshLibrary(slug);
+    setCreatingGraph(false);
+    if (tourIndex === 0) moveTour(1, true);
     setPrefs((prev) => ({ ...prev, activeGraphSlug: slug }));
   };
+
+  function moveTour(index: number, editable: boolean) {
+    setTourIndex(index);
+    if (index > 0 && editable) setPrefs(prev => ({ ...prev, questionsOpen: true }));
+  }
 
   const toggleTheme = () => {
     setPrefs((prev) => ({ ...prev, theme: isDark ? "light" : "dark" }));
@@ -390,7 +400,7 @@ export default function App() {
     >
       <div className={cn("mx-auto transition-[max-width] duration-300", isMap ? "flex min-h-0 w-full max-w-full flex-1 flex-col" : "max-w-[1520px]")}>
         <header className={cn(
-          "flex flex-wrap items-center justify-between gap-x-4 gap-y-3 max-[881px]:gap-2 font-sans tracking-normal normal-case",
+          "flex flex-wrap items-center justify-between gap-x-4 gap-y-3 max-[881px]:gap-2 max-[359px]:gap-x-1 font-sans tracking-normal normal-case",
           isMap ? "mb-3" : "mb-[34px]",
         )}>
           <div className="flex flex-none items-center gap-2.5 max-[881px]:mr-auto max-[881px]:text-xl max-[480px]:[&>span]:sr-only font-serif text-[26px] leading-tight tracking-[-0.045em]">
@@ -488,6 +498,15 @@ export default function App() {
                 onClick={() => setCreatingGraph(true)}
               />
             )}
+            {isMap && (
+              <IconButton
+                icon={CompassIcon}
+                label="Show app tour"
+                tooltipSide="bottom"
+                disabled={busy || !loaded || !!error}
+                onClick={() => setTourIndex(0)}
+              />
+            )}
             <DarkContext.Provider value={isDark}>
               <IconButton
                 icon={ThemeIcon}
@@ -511,6 +530,21 @@ export default function App() {
           </motion.div>
         </AnimatePresence>
       </div>
+      {tourIndex >= 0 && loaded && loaded.slug === activeSlug && isMap && !loading && !error && !creatingGraph && !renamingGraph && (
+        <AppTour
+          index={tourIndex}
+          disk={storageMode === "disk"}
+          editable={canEdit}
+          questionsOpen={prefs.questionsOpen}
+          questionCount={loaded.model.questions.length}
+          onCreate={() => setCreatingGraph(true)}
+          onStep={index => moveTour(index, canEdit)}
+          onClose={() => {
+            dismissTour();
+            setTourIndex(-1);
+          }}
+        />
+      )}
       {renamingGraph && canEdit && loaded && (
         <RenameGraphModal
           title={loaded.bundle.subject.title}

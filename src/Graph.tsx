@@ -3211,7 +3211,7 @@ export default function Graph({
               </motion.div>
             )}
           </AnimatePresence>
-          <div className={cn(toolCluster, "absolute bottom-3.5 left-3.5")}>
+          <div data-tour-zoom className={cn(toolCluster, "absolute bottom-3.5 left-3.5")}>
             <IconButton icon={ZoomOutIcon} label="Zoom out" variant="ghost" disabled={cam.k <= Math.min(0.075, fitScale)} onClick={() => zoomStep(1 / 1.28)} />
             <Tooltip content="Fit view" describe={false}>
               <button

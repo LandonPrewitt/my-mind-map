@@ -34,7 +34,7 @@ npm run dev -- --port 5191 --strictPort
 - The built-in demo loads from your worktree's `demo/`. Edits made in the app are saved to `KG_DATA_DIR`, never to `demo/`.
 - To test against a local map, copy its folder from `~/.knowledge-graph/graphs/<slug>/` into `$KG_DATA_DIR/graphs/`. Never point a test at the original.
 - When you finish, stop only the server you started and delete your temporary folder.
-- To benchmark zoom, open the isolated server's demo in a fresh Playwright CLI session and run `playwright-cli -s=<session> run-code --filename=scripts/benchmark-camera.js` before interacting with the map.
+- To benchmark zoom, open the isolated server's demo in a fresh Playwright CLI session, skip the app tour if visible, and run `playwright-cli -s=<session> run-code --filename=scripts/benchmark-camera.js` before interacting with the map.
 
 Isolation is only needed when a change could collide. These checks don't start a server or write to the user's data, so they are safe to run directly:
 

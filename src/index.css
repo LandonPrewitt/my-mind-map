@@ -176,3 +176,21 @@
     border: 0;
   }
 }
+
+.app-tour-focus {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--mint) 12%, transparent);
+  scroll-margin: 10px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .app-tour-focus {
+    animation: tour-focus 420ms cubic-bezier(.22, 1, .36, 1);
+  }
+
+  @keyframes tour-focus {
+    from { outline-offset: 10px; outline-color: transparent; box-shadow: none; }
+    70% { outline-offset: 1px; }
+  }
+}

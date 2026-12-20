@@ -8,6 +8,19 @@ assert.deepEqual(steps.map(step => step.scene), [
 assert.deepEqual(steps.filter(step => step.questions).map(step => step.scene),
   ["ask", "answer", "pieces", "link", "together", "define"]);
 
+// Advancing without opening the editor should teach a new idea at a new target.
+const nodeSteps = steps.filter(step => step.scene === "properties" || step.scene === "sources");
+for (const editorOpen of [false, true]) {
+  const tips = nodeSteps.map(step => {
+    const target = step.targets?.find(name => ["structure", "meaning"].includes(name) === editorOpen);
+    assert.ok(target);
+    return { target, ...(tourHint(step.scene, target) ?? step) };
+  });
+  assert.notEqual(tips[0].target, tips[1].target);
+  assert.notEqual(tips[0].title, tips[1].title);
+  assert.notEqual(tips[0].text, tips[1].text);
+}
+
 const ask = steps.findIndex(step => step.scene === "ask");
 const open = [{ id: "earth" }];
 const answered = [{ id: "earth", answer: "Gravity" }];

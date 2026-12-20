@@ -49,7 +49,7 @@ export const steps: TourStep[] = [
     scene: "sources",
     title: "Add details when you need them",
     text: "Choose Concept for an idea or Thing for a specific example. Definitions, aliases, tags, sources, files, visuals and study questions can wait. Save changes when ready.",
-    targets: ["meaning", "edit"],
+    targets: ["meaning", "node-heading"],
   },
   {
     scene: "ask", questions: true,
@@ -138,8 +138,8 @@ export function tourHint(scene: Scene, target?: string) {
       return { title: "Try a short answer", text: "Write what you know here. You can revise your answer as you learn." };
     case "node-name":
       return { title: "Give your node a name", text: "Try Gravity. Press Enter to save the name. Everything else can wait." };
-    case "edit":
-      return { title: "Open your node", text: "Choose the pencil to see the properties you can change." };
+    case "node-heading":
+      return { title: "Concept or Thing?", text: "The symbol beside the name tells you what the node represents. A network marks a general idea like gravity. A cube marks a specific thing like Earth." };
     case "show-questions":
       return { title: "Show your questions", text: "Open Questions to pick up where you left off." };
     case "new-question":

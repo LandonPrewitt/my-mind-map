@@ -9,7 +9,7 @@ The app tour opens on the first map load in each browser profile. Create a map f
 The animated examples let you pick out words, try different arrow directions and move Earth around the Sun. Use **Minimize tour** while you work, then **Resume tour** to pick up where you left off. Each tip appears beside the highlighted control. The tour opens relevant questions and scrolls to the field it describes. The tour follows your device's reduced-motion preference.
 
 1. Choose **New mind map**, name the topic and press Enter. Outside the tour, **More options** lets you customize the folder, group and starter node.
-2. Double-click empty space on the grid to create a node. Type a name and press Enter. Use the pencil to edit its properties or turn it into a group.
+2. Double-click empty space on the grid to create a node. Type a name and press Enter. Use the pencil to edit its properties or turn it into a group. The symbol beside its name shows whether it is a Concept or a Thing.
 3. In **Questions**, choose **+**, type one question and select **Add question**. Write a short answer and choose **Mark answered**. Add other questions as they occur to you.
 4. Highlight a phrase in the question or answer and choose **Node**. Repeat for the other ideas and examples. Highlight the words that connect them and choose **Link**.
 5. Select the question to see its nodes on the map. Add definitions under **Undefined nodes** or edit a node later. You can also save definitions before answering.

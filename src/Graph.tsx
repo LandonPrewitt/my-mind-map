@@ -1768,7 +1768,7 @@ export default function Graph({
     return (
       <>
         {panelTop(selected.groupName, selected.groupId, nodeActions(false))}
-        <h2 className={heading}>{headingName(selected.id)}</h2>
+        <h2 data-tour-node-heading className={heading}>{headingName(selected.id)}</h2>
         {selected.definition.trim() ? (
           <p
             className={cn(
@@ -1866,7 +1866,7 @@ export default function Graph({
           </>
         ) : pathResult.kind === "contained" ? (
           <>
-            <h2 className={cn(heading, categoryHeading)}>
+            <h2 data-tour-node-heading={!!selectedGroup || undefined} className={cn(heading, categoryHeading)}>
               {headingName(pathResult.fromId)} → {headingName(pathResult.toId)}
             </h2>
             <p className={reading}>

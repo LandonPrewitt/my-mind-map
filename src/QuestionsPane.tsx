@@ -1171,7 +1171,7 @@ function QuestionItem({
               )}
 
               {/* Linked nodes */}
-              <div className="mb-2.5 flex flex-wrap items-center gap-1">
+              <div data-tour-linked className="mb-2.5 flex flex-wrap items-center gap-1">
                 {liveNodeIds.map((id) => {
                   const entity = model.entityById.get(id);
                   if (!entity) return null;

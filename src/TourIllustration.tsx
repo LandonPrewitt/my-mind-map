@@ -1,7 +1,7 @@
 ﻿import { motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
 
-export type Scene = "map" | "ask" | "pieces" | "link" | "define" | "answer" |
+export type Scene = "node" | "together" | "map" | "ask" | "pieces" | "link" | "define" | "answer" |
   "properties" | "sources" | "direction" | "navigate" | "path" | "visual";
 
 const mint = "#98efd2", gold = "#ffd281", paper = "#f2fbff", night = "#123746";
@@ -44,7 +44,7 @@ export function TourIllustration({ scene }: { scene: Scene }) {
   }
   const angle = phase * Math.PI / 180;
   const route = scene === "path";
-  const relation = scene === "link" || scene === "direction";
+  const relation = scene === "together" || scene === "link" || scene === "direction";
   const direction = scene === "direction";
   const pieces = scene === "pieces";
   const description = pieces
@@ -60,7 +60,14 @@ export function TourIllustration({ scene }: { scene: Scene }) {
         {Array.from({length: 23}, (_, i) => (
           <circle key={i} cx={(13 + i * 67) % 320} cy={(17 + i * 43) % 93} r={i % 3 ? 1 : 1.6} fill={paper} opacity=".3"/>
         ))}
-        {scene === "map" || scene === "visual" ? <>
+        {scene === "node" ? <>
+          {[0, 1].map(i => <motion.circle key={i} cx="160" cy="49" r="12" fill="none" stroke={mint} strokeWidth="2"
+            initial={{opacity: 0}} animate={reduced ? {} : {r: [8,38], opacity: [1,0]}} transition={{duration:.5, delay:i*.28}} />)}
+          <motion.g initial={reduced ? false : {scale:0}} animate={{scale:1}} transition={spring(.55)}>
+            <rect x="94" y="26" width="132" height="46" rx="14" fill="#1e5261" stroke={mint} />
+            {label(160,54,"Gravity",.7)}
+          </motion.g>
+        </> : scene === "map" || scene === "visual" ? <>
           <ellipse cx="160" cy="49" rx="109" ry="30" fill="none" stroke={mint} strokeOpacity=".55" strokeDasharray="4 5"/>
           {planet(160,49,"Sun")}
           <motion.g initial={scene === "visual" || reduced ? false : {x:-109,y:0}}
@@ -70,25 +77,25 @@ export function TourIllustration({ scene }: { scene: Scene }) {
             {planet(160,49,"Earth",.1)}
             {planet(190,53,"Moon",.35)}
           </motion.g>
-        </> : scene === "ask" ? <>
+        </> : scene === "ask" || scene === "answer" ? <>
           {planet(48,50,"Earth")}
-          {["Why does Earth orbit the Sun?", "What holds the Moon nearby?"].map((q,i) =>
+          {["Why does Earth orbit the Sun?", ...(scene === "answer" ? ["Earth orbits the Sun due to gravity."] : [])].map((q,i) =>
             <motion.g key={q} initial={reduced ? false : {opacity:0,x:-18}} animate={{opacity:1,x:0}} transition={spring(.25 + i*.55)}>
-              <rect x={77+i*10} y={12+i*41} width="221" height="32" rx="12" fill={i ? gold : mint}/>
-              <text x={89+i*10} y={33+i*41} fill={night} fontWeight="600" fontSize="13">{q}</text>
+              <rect x={77+i*10} y={(scene === "ask" ? 33 : 12)+i*41} width="221" height="32" rx="12" fill={i ? gold : mint}/>
+              <text x={89+i*10} y={(scene === "ask" ? 54 : 33)+i*41} fill={night} fontWeight="600" fontSize={i ? "12" : "13"}>{q}</text>
             </motion.g>)}
         </> : notes ? <>
           {planet(56,48,"Earth")}
           {line("M77 48H103")}
           <rect x="103" y="12" width="175" height="74" rx="10" fill="#1e5261" stroke={mint}/>
-          {label(190,35,scene==="define" ? "Earth" : scene==="properties" ? "Thing  /  Planet" : "Sources & notes",.1)}
+          {label(190,35,scene==="define" ? "Earth" : scene==="properties" ? "Group: Planets" : "Sources & notes",.1)}
           {line("M124 49H254",.35)}{line("M124 61H231",.65)}
           {line("M244 69l5 5 12 -14",1.1)}
         </> : scene === "navigate" ? <motion.g initial={{x:0,scale:1}}
           animate={reduced ? {} : {x:[0,36,-20,0],scale:[1,1.22,1.1,1]}} transition={{duration:2.5}}>
           {line("M60 49L160 32 254 58")}{planet(60,49,"Moon")}{planet(160,32,"Earth",.2)}{planet(254,58,"Sun",.4)}
         </motion.g> : <>
-          {(relation || route || scene==="answer") && line(route ? "M56 46H136M184 46H244" : "M76 46H244")}
+          {(relation || route) && line(route ? "M56 46H136M184 46H244" : "M76 46H244")}
           {relation && example !== 2 && line("M236 39L244 46 236 53",.92)}
           {direction && example === 1 && line("M84 39L76 46 84 53",.92)}
           {pieces && <motion.rect width="78" height="86" rx="14" y="6" fill={mint} fillOpacity=".12"
@@ -97,8 +104,8 @@ export function TourIllustration({ scene }: { scene: Scene }) {
           {planet(275,46,"Sun",.3)}
           {label(48,83,route ? "Moon" : pieces ? "Thing" : "Earth")}{label(275,83,pieces ? "Thing" : "Sun",.6)}
           {route ? <>{planet(160,46,"Earth",.45)}{label(160,83,"Earth")}</> : <>
-            {label(160,32,scene==="pieces" ? "an orbit" : scene==="answer" ? "Gravity" : direction ? ["orbits", "pull on each other", "same system"][example] : "orbits",.65)}
-            {label(160, 70,scene==="pieces" ? "Concept" : scene==="answer" ? "What next?" : direction ? ["One way", "Both ways", "Association"][example] : "One way",.9)}
+            {label(160,32,scene==="pieces" ? "an orbit" : direction ? ["orbits", "pull on each other", "same system"][example] : "orbits",.65)}
+            {label(160, 70,scene==="pieces" ? "Concept" : scene==="together" ? "Why? Gravity!" : direction ? ["One way", "Both ways", "Association"][example] : "One way",.9)}
           </>}
         </>}
       </svg>

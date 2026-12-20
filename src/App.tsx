@@ -17,7 +17,7 @@ import { SquarePenIcon } from "./components/icons/square-pen";
 import { NewGraphModal, RenameGraphModal } from "./Editor";
 import { buildGraphModelWithLayout, type GraphModel } from "./engine/graphModel";
 import { AppTour } from "./AppTourPanel";
-import { dismissTour, shouldShowTour, steps } from "./appTour";
+import { afterQuestionSave, dismissTour, shouldShowTour, steps } from "./appTour";
 import { CompassIcon } from "./components/icons/compass";
 import Graph from "./Graph";
 import { Notebook } from "./Notebook";
@@ -236,6 +236,10 @@ export default function App() {
     [],
   );
 
+  const handleNodeSaved = useCallback(() => {
+    setTourIndex(index => steps[index]?.scene === "node" ? index + 1 : index);
+  }, []);
+
   const pending = useRef(false);
   const [busy, setBusy] = useState(false);
   const handleSaveBundle = useCallback(
@@ -261,6 +265,7 @@ export default function App() {
             ? { ...prev, moves, bundle: nextBundle, model: nextModel }
             : prev,
         );
+        setTourIndex(index => afterQuestionSave(index, loaded.model.questions, nextModel.questions));
         if (nextBundle.subject.title !== loaded.bundle.subject.title) {
           setGraphs((prev) => prev.map((g) =>
             g.slug === loaded.slug ? { ...g, title: nextBundle.subject.title } : g,
@@ -302,7 +307,7 @@ export default function App() {
 
   function moveTour(index: number, editable: boolean) {
     setTourIndex(index);
-    if (editable && (steps[index].questions || steps[tourIndex]?.questions)) {
+    if (editable && (steps[index].scene === "node" || steps[index].questions || steps[tourIndex]?.questions)) {
       setPrefs(prev => ({ ...prev, questionsOpen: !!steps[index].questions }));
     }
   }
@@ -350,6 +355,7 @@ export default function App() {
         busy={busy}
         moves={loaded.moves}
         onSaveBundle={handleSaveBundle}
+        onNodeSaved={handleNodeSaved}
         userState={loaded.userState ?? defaultSubjectState()}
         onUpdateUserState={handleUpdateUserState}
         saved={saved}
@@ -560,6 +566,7 @@ export default function App() {
       )}
       {creatingGraph && (
         <NewGraphModal
+          simple={tourIndex >= 0}
           onCreate={handleCreateGraph}
           onClose={() => setCreatingGraph(false)}
         />

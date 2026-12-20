@@ -25,7 +25,9 @@ interface TourProps {
 
 // The pane swaps the selected prompt for extraction tools as the user works.
 function useHighlight(targets?: string[]) {
+  const [naming, setNaming] = useState(false);
   useEffect(() => {
+    setNaming(false);
     if (!targets) return;
     const pane = document.body;
     let active: HTMLElement | undefined;
@@ -36,6 +38,7 @@ function useHighlight(targets?: string[]) {
       if (active === next) return;
       active?.classList.remove("app-tour-focus");
       active = next ?? undefined;
+      setNaming(!!active?.hasAttribute("data-tour-node-name"));
       active?.classList.add("app-tour-focus");
       active?.scrollIntoView({ block: "nearest" });
     }
@@ -47,6 +50,7 @@ function useHighlight(targets?: string[]) {
       active?.classList.remove("app-tour-focus");
     };
   }, [targets]);
+  return naming;
 }
 
 export function AppTour({ index, disk, editable, questionsOpen, questionCount, onStep, onCreate, onClose }: TourProps) {
@@ -55,9 +59,10 @@ export function AppTour({ index, disk, editable, questionsOpen, questionCount, o
   const step = steps[index];
   const last = index === steps.length - 1;
   const panel = useRef<HTMLElement>(null);
-  const details = step.scene === "properties" || step.scene === "sources";
-  const grid = ["direction", "navigate", "path"].includes(step.scene);
-  useHighlight(!small && (!step.questions || editable && questionsOpen) ? step.targets : undefined);
+  const naming = useHighlight(!small && (!step.questions || editable && questionsOpen) ? step.targets : undefined);
+  const nameNode = step.scene === "node" && naming;
+  const details = nameNode || step.scene === "properties" || step.scene === "sources";
+  const grid = !nameNode && ["node", "direction", "navigate", "path"].includes(step.scene);
   useEffect(() => {
     panel.current?.scrollTo(0, 0);
     if (index && !small) next.current?.focus({ preventScroll: true });
@@ -84,10 +89,12 @@ export function AppTour({ index, disk, editable, questionsOpen, questionCount, o
       <div aria-live="polite" aria-atomic="true">
         <motion.div key={step.title} initial={{ opacity: 0, y: 10, rotate: -1.5 }} animate={{ opacity: 1, y: 0, rotate: 0 }} transition={{ type: "spring", stiffness: 360, damping: 26 }}>
           <TourIllustration scene={step.scene} />
-          <h2 className="mt-4 font-serif text-2xl max-[880px]:mt-2 max-[880px]:text-xl leading-tight tracking-tight">{index === 0 && editable ? "Start with a mind map" : step.title}</h2>
-          <p className="mt-2 text-[15px] leading-relaxed text-muted max-[880px]:text-sm">{step.text}</p>
+          <h2 className="mt-4 font-serif text-2xl max-[880px]:mt-2 max-[880px]:text-xl leading-tight tracking-tight">{index === 0 && editable ? "Start with a mind map" : nameNode ? "Give your node a name" : step.title}</h2>
+          <p className="mt-2 text-[15px] leading-relaxed text-muted max-[880px]:text-sm">
+            {nameNode ? "Try Gravity. Press Enter to save the name. Everything else can wait." : step.text}
+          </p>
           {!index && !disk && <p className="mt-3 text-sm text-muted">This demo is read-only. Follow the example here or run the app locally to create maps.</p>}
-          {index === 1 && editable && questionCount > 0 && <p className="mt-2 text-sm text-accent">{questionCount} {questionCount === 1 ? "question" : "questions"} on this map</p>}
+          {step.scene === "ask" && editable && questionCount > 0 && <p className="mt-2 text-sm text-accent">{questionCount} {questionCount === 1 ? "question" : "questions"} on this map</p>}
         </motion.div>
       </div>
     </>

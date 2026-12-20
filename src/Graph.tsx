@@ -299,6 +299,7 @@ export type GraphProps = {
   canEdit: boolean;
   busy: boolean;
   moves: Moves;
+  onNodeSaved: () => void;
   onSaveBundle: (
     nextBundle: DatasetBundle,
     moves: Moves,
@@ -343,6 +344,7 @@ export default function Graph({
   busy,
   moves,
   onSaveBundle: persist,
+  onNodeSaved,
   userState,
   onUpdateUserState,
   saved,
@@ -2715,7 +2717,10 @@ export default function Graph({
                 const parent = draft.newGroupName ? "" : draft.groupId;
                 const placed = placeNewNode(next, model, id, parent, insertionPoint(parent));
                 const res = await onSaveBundle(placed, noMoves);
-                if (res.ok) selectEdited(id, kind === "group", placed.layout?.positions?.[id]);
+                if (res.ok) {
+                  selectEdited(id, kind === "group", placed.layout?.positions?.[id]);
+                  onNodeSaved();
+                }
                 return res;
               }}
             />
@@ -2752,6 +2757,7 @@ export default function Graph({
                 if (kind === "group") return changeKind(nextBundle, old.id);
                 const res = await onSaveBundle(nextBundle, nextMoves);
                 if (res.ok) {
+                  onNodeSaved();
                   cleanupRemovedAttachments(bundle, nextBundle);
                   setEditorMode(null);
                 }
@@ -2838,7 +2844,7 @@ export default function Graph({
             termPanel()
           )}
     </>
-  ), [...stillDeps, openGroups, journey.aside]);
+  ), [...stillDeps, openGroups, journey.aside, onNodeSaved]);
 
   return (
     // Fills the space App leaves under its header; the map takes whatever the bars above it don't use.

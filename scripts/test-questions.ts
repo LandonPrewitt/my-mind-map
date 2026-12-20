@@ -1,3 +1,7 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ConfirmProvider } from "../src/components/ui/ConfirmDialog";
+import { QuestionsPane } from "../src/QuestionsPane";
 import assert from "node:assert/strict";
 import {
   ConceptsFileSchema,
@@ -207,6 +211,24 @@ assert.deepEqual(
 const model = buildGraphModel(bundle);
 assert.equal(model.questionsForEntity("weights").length, 2);
 assert.equal(model.questionsForEntity("quantizing").length, 1);
+
+// Expanding a card replaces its summary with a single selectable prompt.
+for (const selectedQuestionId of ["", q2Res.questionId, q1Res.questionId]) {
+  const noop = () => {};
+  const save = async () => ({ ok: true });
+  const pane = createElement(QuestionsPane, {
+    open: true, model, bundle, selectedQuestionId, canEdit: true, busy: false,
+    onSelectQuestion: noop, onClose: noop, onJumpToEntity: noop, onEditEntity: noop,
+    onCreateNodeFromQuestion: save, onCreateRelationshipFromQuestion: save, onSaveBundle: save,
+  });
+  const html = renderToStaticMarkup(createElement(ConfirmProvider, { children: pane }));
+  const visible = html.replace(/<[^>]+>/g, "");
+  for (const question of model.questions) {
+    assert.equal(visible.split(question.prompt).length - 1, 1, question.prompt);
+  }
+  assert.equal(html.includes("data-tour-phrases"), !!selectedQuestionId);
+  assert.equal(html.includes("Collapse question"), !!selectedQuestionId);
+}
 
 // Reopen clears answeredAt
 bundle = updateQuestionInBundle(bundle, q1.id, { answer: "" });

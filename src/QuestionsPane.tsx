@@ -1073,34 +1073,100 @@ function QuestionItem({
           : "border-line bg-surface hover:border-accent/35",
       )}
     >
-      {/* Card summary row */}
+      {/* Keep selectable text and links outside the disclosure button. */}
+      {selected && (
+        <div className="px-3 pt-2.5">
+          {editingPrompt && canEdit ? (
+            <div className="flex flex-col gap-1.5">
+              <textarea
+                aria-label="Edit question text"
+                className={textareaClass}
+                rows={2}
+                value={promptDraft}
+                onChange={(e) => setPromptDraft(e.target.value)}
+                onSelect={(e) => {
+                  const phrase = readTextareaSelection(e.currentTarget);
+                  if (phrase && phrase.length <= 80) {
+                    setSelectedPhrase(phrase);
+                    setExtractMode(null);
+                  }
+                }}
+              />
+              <div className="flex justify-end gap-1.5">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setPromptDraft(question.prompt);
+                    setEditingPrompt(false);
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  size="sm"
+                  variant="solid"
+                  icon={CheckIcon}
+                  disabled={!promptDraft.trim() || saving || busy}
+                  onClick={() => void handleSavePrompt()}
+                >
+                  Save
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <AnnotatedText
+              prompt
+              text={question.prompt}
+              entities={entities}
+              excludedIds={excludedSet}
+              entityById={model.entityById}
+              onJumpToEntity={onJumpToEntity}
+              onSelectPhrase={
+                canEdit
+                  ? (phrase) => {
+                      setSelectedPhrase(phrase);
+                      setExtractMode(null);
+                    }
+                  : undefined
+              }
+              className="font-serif text-[14.5px] leading-[1.38] font-medium text-ink"
+            />
+          )}
+        </div>
+      )}
       <button
         type="button"
         data-tour-prompt
         aria-expanded={selected}
+        aria-label={selected ? "Collapse question" : undefined}
         onClick={onToggleSelect}
-        className="flex w-full cursor-pointer flex-col gap-1.5 rounded-card bg-transparent px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
+        className={cn(
+          "flex w-full cursor-pointer flex-col gap-1.5 rounded-card bg-transparent px-3 pb-2.5 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent",
+          selected ? "pt-1.5" : "pt-2.5",
+        )}
       >
-        <div className="flex items-start justify-between gap-2">
+        {!selected && (
           <span className="font-serif text-[14.5px] leading-[1.38] font-medium text-ink">
             {question.prompt}
           </span>
+        )}
+        <span className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] text-muted">
           <span
             aria-hidden="true"
             className={cn(
-              "mt-1.5 size-2 flex-none rounded-full",
+              "size-2 flex-none rounded-full",
               answered
                 ? "bg-[#16d85a] shadow-[0_0_6px_rgba(22,216,90,0.65)] dark:bg-[#39ff7a] dark:shadow-[0_0_8px_#39ff7a]"
                 : "bg-warning",
             )}
           />
-        </div>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] text-muted">
           <time dateTime={question.createdAt}>{formatTimestamp(question.createdAt)}</time>
           {question.nodeIds.length > 0 && (
             <span>· {question.nodeIds.length} {question.nodeIds.length === 1 ? "node" : "nodes"}</span>
           )}
-        </div>
+          {selected && <ChevronUpIcon size={15} className="ml-auto" aria-hidden="true" />}
+        </span>
       </button>
 
       {/* Expanded workspace */}
@@ -1154,65 +1220,6 @@ function QuestionItem({
                     />
                   </div>
                 </div>
-              )}
-
-              {/* Prompt (editable or selectable) */}
-              {editingPrompt && canEdit ? (
-                <div className="mb-2.5 flex flex-col gap-1.5">
-                  <textarea
-                    aria-label="Edit question text"
-                    className={textareaClass}
-                    rows={2}
-                    value={promptDraft}
-                    onChange={(e) => setPromptDraft(e.target.value)}
-                    onSelect={(e) => {
-                      const phrase = readTextareaSelection(e.currentTarget);
-                      if (phrase && phrase.length <= 80) {
-                        setSelectedPhrase(phrase);
-                        setExtractMode(null);
-                      }
-                    }}
-                  />
-                  <div className="flex justify-end gap-1.5">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => {
-                        setPromptDraft(question.prompt);
-                        setEditingPrompt(false);
-                      }}
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="solid"
-                      icon={CheckIcon}
-                      disabled={!promptDraft.trim() || saving || busy}
-                      onClick={() => void handleSavePrompt()}
-                    >
-                      Save
-                    </Button>
-                  </div>
-                </div>
-              ) : (
-                <AnnotatedText
-                  prompt
-                  text={question.prompt}
-                  entities={entities}
-                  excludedIds={excludedSet}
-                  entityById={model.entityById}
-                  onJumpToEntity={onJumpToEntity}
-                  onSelectPhrase={
-                    canEdit
-                      ? (phrase) => {
-                          setSelectedPhrase(phrase);
-                          setExtractMode(null);
-                        }
-                      : undefined
-                  }
-                  className="mb-2.5 font-serif text-[14.5px] leading-[1.5] text-ink"
-                />
               )}
 
               {/* Linked nodes */}

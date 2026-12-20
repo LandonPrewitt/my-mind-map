@@ -58,6 +58,7 @@ import {
   createRelationshipId,
   isUnresolvedNode,
 } from "./engine/questions";
+import type { Scene } from "./TourIllustration";
 import { QuestionsPane } from "./QuestionsPane";
 import { connectionLayers } from "./connectionLayers";
 import { findShortestPath } from "./engine/pathfinder";
@@ -314,6 +315,7 @@ export type GraphProps = {
   onChangeAppearance: (appearance: Appearance) => void;
   autoFocus: boolean;
   onChangeAutoFocus: (enabled: boolean) => void;
+  tourScene?: Scene;
   questionsOpen: boolean;
   onChangeQuestionsOpen: (open: boolean) => void;
   expanded: Record<string, boolean>;
@@ -353,6 +355,7 @@ export default function Graph({
   onChangeAppearance,
   autoFocus,
   onChangeAutoFocus,
+  tourScene,
   questionsOpen,
   onChangeQuestionsOpen,
   expanded,
@@ -2865,6 +2868,7 @@ export default function Graph({
             bundle={bundle}
             canEdit={canEdit}
             busy={busy}
+            tourScene={tourScene}
             open={questionsOpen}
             selectedQuestionId={selectedQuestionId}
             onSelectQuestion={setSelectedQuestionId}
@@ -2892,6 +2896,7 @@ export default function Graph({
                   <div className="relative">
                     <IconButton
                       icon={CircleHelpIcon}
+                      data-tour-show-questions={!questionsOpen || undefined}
                       label={questionsOpen ? "Hide questions" : "Show questions"}
                       tooltip={
                         openQuestionCount > 0
@@ -3228,6 +3233,7 @@ export default function Graph({
             <Tooltip content="Fit view" describe={false}>
               <button
                 type="button"
+                data-tour-fit
                 aria-label={"Fit view, zoom " + Math.round(cam.k * 100) + "%"}
                 className="h-8 min-w-14 cursor-pointer rounded-control px-2 text-sm text-ink tabular-nums transition hover:bg-accent/10 hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 onClick={() =>

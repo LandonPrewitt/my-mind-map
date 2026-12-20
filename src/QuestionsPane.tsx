@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { Scene } from "./TourIllustration";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   isQuestionAnswered,
@@ -140,6 +141,7 @@ function AnnotatedText({
     <p
       ref={boxRef}
       data-tour-phrases={prompt || undefined}
+      data-tour-saved-answer={!prompt || undefined}
       onMouseUp={() => {
         if (!onSelectPhrase) return;
         const phrase = readDomSelection(boxRef.current);
@@ -244,6 +246,7 @@ function ExtractionPanel({
                 variant="solid"
                 icon={PlusIcon}
                 disabled={busy}
+                data-tour-extract-node
                 onClick={() => onChangeMode({ kind: "node", phrase })}
               >
                 Node
@@ -253,6 +256,7 @@ function ExtractionPanel({
                 variant="outline"
                 icon={Link2Icon}
                 disabled={busy || !canRel}
+                data-tour-extract-link
                 onClick={() => onChangeMode({ kind: "relationship", phrase })}
               >
                 Link
@@ -375,6 +379,7 @@ function NodeChip({
       >
         <button
           type="button"
+          data-tour-node-chip
           onClick={(e) => {
             e.stopPropagation();
             onJump();
@@ -413,6 +418,7 @@ function NodeChip({
 }
 
 export type QuestionsPaneProps = {
+  tourScene?: Scene;
   open: boolean;
   model: GraphModel;
   bundle: DatasetBundle;
@@ -442,6 +448,7 @@ export type QuestionsPaneProps = {
 };
 
 export function QuestionsPane({
+  tourScene,
   open,
   model,
   bundle,
@@ -492,11 +499,47 @@ export function QuestionsPane({
   const body = useRef<HTMLDivElement>(null);
   const [showUnanswered, setShowUnanswered] = useState(true);
   const [showAnswered, setShowAnswered] = useState(true);
+  // Choose once on entry. Subsequent edits or manual collapse belong to the learner.
+  const entered = useRef<Scene | undefined>(undefined);
+  const questionScene = tourScene === "answer" || tourScene === "pieces" || tourScene === "link" ||
+    tourScene === "together" || tourScene === "define" ? tourScene : undefined;
+
+  useLayoutEffect(() => {
+    if (!questionScene) {
+      entered.current = undefined;
+      return;
+    }
+    if (!open || entered.current === questionScene) return;
+    entered.current = questionScene;
+    const current = model.questions.find(q => q.id === selectedQuestionId);
+    const candidates = current ? [current, ...model.questions.filter(q => q !== current)] : model.questions;
+    const preferred = candidates.find(q => {
+      if (questionScene === "answer") return !isQuestionAnswered(q);
+      if (questionScene === "link") return isQuestionAnswered(q);
+      if (questionScene === "pieces") return true;
+      const ids = computeAffiliatedNodeIds({
+        prompt: q.prompt, answer: q.answer, manualNodeIds: q.nodeIds,
+        unlinkedNodeIds: q.unlinkedNodeIds ?? [], entities, validIds,
+      });
+      if (questionScene === "together") return ids.length > 0;
+      return ids.some(id => {
+        const entity = model.entityById.get(id);
+        return entity && isUnresolvedNode(entity);
+      });
+    }) ?? candidates[0];
+    if (!preferred) return;
+    if (isQuestionAnswered(preferred)) setShowAnswered(true);
+    else setShowUnanswered(true);
+    if (preferred !== current) onSelectQuestion(preferred.id);
+  }, [open, questionScene, model, selectedQuestionId, entities, validIds, onSelectQuestion]);
+
   const selectedAnswered = answered.some(q => q.id === selectedQuestionId);
   useEffect(() => {
     if (!open || !selectedQuestionId) return;
     if (selectedAnswered) setShowAnswered(true);
     else setShowUnanswered(true);
+    // The tour scrolls to an individual field, which may be well below the card header.
+    if (questionScene) return;
     // Scroll just the ledger, without moving the map or the surrounding page.
     const reveal = () => {
       const list = body.current;
@@ -509,7 +552,7 @@ export function QuestionsPane({
       cancelAnimationFrame(frame);
       window.clearTimeout(settled);
     };
-  }, [open, selectedQuestionId, selectedAnswered]);
+  }, [open, selectedQuestionId, selectedAnswered, questionScene]);
 
   async function handleCreateQuestion() {
     if (!draftPrompt.trim() || savingDraft || busy || !canEdit) return;
@@ -604,9 +647,10 @@ export function QuestionsPane({
               transition={{ duration: 0.22, ease: fluid }}
               className="mb-3 overflow-hidden"
             >
-              <div data-tour-composer className="rounded-card border border-accent/35 bg-canvas/70 p-2.5">
+              <div className="rounded-card border border-accent/35 bg-canvas/70 p-2.5">
                 <textarea
                   autoFocus
+                  data-tour-composer
                   aria-label="New question"
                   className={textareaClass}
                   rows={3}
@@ -708,6 +752,7 @@ export function QuestionsPane({
                     size="sm"
                     variant="solid"
                     icon={CheckIcon}
+                    data-tour-create-question={!!draftPrompt.trim() || undefined}
                     disabled={!draftPrompt.trim() || savingDraft || busy}
                     onClick={() => void handleCreateQuestion()}
                   >
@@ -1313,6 +1358,7 @@ function QuestionItem({
                         size="sm"
                         variant="solid"
                         icon={CheckIcon}
+                        data-tour-mark-answered={!!answerDraft.trim() || undefined}
                         disabled={!answerDraft.trim() || saving || busy}
                         onClick={() => void handleSaveAnswer()}
                       >
@@ -1342,6 +1388,7 @@ function QuestionItem({
                         variant="solid"
                         icon={CheckIcon}
                         disabled={saving || busy}
+                        data-tour-save-definitions
                         aria-label="Save definitions"
                         onClick={() => void handleSaveQuickDefsOnly()}
                       >
@@ -1368,6 +1415,7 @@ function QuestionItem({
                           />
                         </div>
                         <textarea
+                          data-tour-definition
                           aria-label={`Definition for ${entity.name}`}
                           disabled={saving || busy}
                           className={textareaClass}

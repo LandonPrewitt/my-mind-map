@@ -2537,15 +2537,11 @@ export default function Graph({
               strokeWidth={
                 preview?.target === box.id ? 5 / cam.k : isDissolving
                   ? Math.max(1.8, 2.5 / cam.k)
-                  : isSelectedBox
-                    ? 3.2
-                    : isNeighborBox
-                      ? 2.4
-                      : Math.max(0.9, 2.2 - d * 0.35)
+                  : Math.max(0.9, 2.2 - d * 0.35)
               }
               style={lightModeStyle({
                 edge: color,
-                width: isSelectedBox ? 4 : isNeighborBox ? 3.2 : Math.max(1.6, 2.6 - d * 0.35),
+                width: Math.max(1.6, 2.6 - d * 0.35),
                 wash: isSelectedBox ? 0.34 : Math.min(0.26, 0.16 + d * 0.04),
               })}
               className={cn(

@@ -305,11 +305,13 @@ export const NodeFace = memo(function NodeFace({
         d={path}
         fill="none"
         {...strokeProps}
-        strokeWidth={current ? 5 : highlighted ? 3.5 : 1.6}
+        // Selecting or highlighting recolors the outline but never thickens it.
+        strokeWidth={1.6}
         style={lightModeStyle({ edge: color, width: 2.4 })}
         className={cn(
-          strokeProps.stroke === color && "light-edge",
-          "transition-[stroke-width,stroke] duration-200 group-hover/node:stroke-ink group-hover/node:[stroke-width:4px] group-focus-visible/node:stroke-ink group-focus-visible/node:[stroke-width:4px]",
+          strokeProps.stroke === color ? "light-edge" : "light-edge-width",
+          "transition-[stroke-width,stroke] duration-200 group-hover/node:stroke-ink group-focus-visible/node:stroke-ink",
+          !current && !highlighted && "group-hover/node:[stroke-width:4px] group-focus-visible/node:[stroke-width:4px]",
         )}
       />
       {unresolved && (

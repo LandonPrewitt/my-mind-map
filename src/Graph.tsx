@@ -12,6 +12,12 @@ import {
   shouldTriggerBackspaceDelete,
   toggleConcept,
 } from "./engine/selection";
+import {
+  DETAILS_PANEL_SHORTCUT_KEY,
+  readDetailsPanelOpen,
+  shouldToggleDetailsPanel,
+  writeDetailsPanelOpen,
+} from "./engine/panelState";
 import { copyNode, pasteNode, type NodeClipboard } from "./engine/clipboard";
 import { CopyIcon } from "./components/icons/copy";
 import { Button } from "./components/ui/Button";
@@ -114,6 +120,8 @@ import { LinkIcon } from "./components/icons/link";
 import { LoaderCircleIcon } from "./components/icons/loader-circle";
 import { LocateIcon } from "./components/icons/locate";
 import { MaximizeIcon } from "./components/icons/maximize";
+import { PanelRightCloseIcon } from "./components/icons/panel-right-close";
+import { PanelRightOpenIcon } from "./components/icons/panel-right-open";
 import { PlusIcon } from "./components/icons/plus";
 import { RedoIcon } from "./components/icons/redo";
 import { RouteIcon } from "./components/icons/route";
@@ -139,6 +147,17 @@ type Camera = Point & { k: number };
 const prefersReducedMotion = () =>
   typeof window !== "undefined" &&
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function isEditableEventTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && (
+    !!target.closest('input,textarea,select,form,[role="textbox"],[role="dialog"],[role="alertdialog"],[role="combobox"][aria-expanded="true"],[role="listbox"]') ||
+    (target instanceof HTMLElement && target.isContentEditable)
+  );
+}
+
+function hasOpenModalDialog(): boolean {
+  return !!document.querySelector('[aria-modal="true"],[role="dialog"],[role="alertdialog"]');
+}
 
 /*
  * Folio reading panel (D12). The panel re-tints the theme variables from the term's
@@ -393,9 +412,21 @@ export default function Graph({
   const [pathDirectedOnly, setPathDirectedOnly] = useState(false);
   const [selectedQuestionId, setSelectedQuestionId] = useState(initialQuestion?.id ?? "");
   const [editorMode, setEditorMode] = useState<EditorMode>(null);
+  const [panelOpen, setPanelOpen] = useState(() => readDetailsPanelOpen());
 
-  function showDetails() {
-    if (questionsOpen && window.matchMedia("(width < 881px)").matches) onChangeQuestionsOpen(false);
+  useEffect(() => {
+    writeDetailsPanelOpen(panelOpen);
+  }, [panelOpen]);
+
+  useEffect(() => {
+    if (editorMode) setPanelOpen(true);
+  }, [editorMode]);
+
+  function showDetails(openPanel = false) {
+    if (openPanel) setPanelOpen(true);
+    if ((openPanel || panelOpen) && questionsOpen && window.matchMedia("(width < 881px)").matches) {
+      onChangeQuestionsOpen(false);
+    }
   }
 
   const selectedQuestion = useMemo(
@@ -676,14 +707,24 @@ export default function Graph({
   }
 
   useEffect(() => {
+    function onTogglePanelShortcut(e: KeyboardEvent) {
+      if (!shouldToggleDetailsPanel(e, {
+        isDragging: !!gesture.drag.current,
+        hasModal: hasOpenModalDialog(),
+        isEditableTarget: isEditableEventTarget(e.target),
+      })) return;
+      e.preventDefault();
+      setPanelOpen((open) => !open);
+    }
+    window.addEventListener("keydown", onTogglePanelShortcut);
+    return () => window.removeEventListener("keydown", onTogglePanelShortcut);
+  }, [gesture.drag]);
+
+  useEffect(() => {
     if (!canModifyMap && !canCopy) return;
     function shortcut(e: KeyboardEvent) {
-      const target = e.target;
-      const isEditableTarget = target instanceof Element && (
-        !!target.closest('input,textarea,select,form,[role="textbox"],[role="dialog"],[role="alertdialog"],[role="combobox"][aria-expanded="true"],[role="listbox"]') ||
-        (target instanceof HTMLElement && target.isContentEditable)
-      );
-      const hasDialog = !!document.querySelector('[aria-modal="true"],[role="dialog"],[role="alertdialog"]');
+      const isEditableTarget = isEditableEventTarget(e.target);
+      const hasDialog = hasOpenModalDialog();
       if (shouldTriggerBackspaceDelete(e, {
         canDelete,
         isDragging: !!gesture.drag.current,
@@ -1037,6 +1078,7 @@ export default function Graph({
     const switching = !!focus && focus !== chosen;
     const target = switching ? focus : tag || chosen;
     flushSync(() => {
+      setPanelOpen(true);
       clearPair();
       if (switching) {
         setEditorMode(null);
@@ -1458,6 +1500,21 @@ export default function Graph({
     );
   }
 
+  function collapsePanelButton() {
+    return (
+      <IconButton
+        icon={PanelRightCloseIcon}
+        label="Hide details panel"
+        tooltip={`Hide details panel (${DETAILS_PANEL_SHORTCUT_KEY})`}
+        aria-keyshortcuts={DETAILS_PANEL_SHORTCUT_KEY}
+        variant="ghost"
+        size="sm"
+        className="text-accent"
+        onClick={() => setPanelOpen(false)}
+      />
+    );
+  }
+
   function panelTop(label: string, groupId?: string, actions?: ReactNode) {
     const destination =
       last &&
@@ -1494,7 +1551,10 @@ export default function Graph({
             </Tooltip>
           )}
         </small>
-        {actions}
+        <div className="flex shrink-0 items-center gap-1">
+          {actions}
+          {collapsePanelButton()}
+        </div>
       </div>
     );
   }
@@ -1846,7 +1906,7 @@ export default function Graph({
     const note = "my-3 mb-4 max-w-none border-l-2 border-accent pl-2.5 font-sans text-[13.5px] leading-[1.45] text-muted";
     return (
       <div>
-        <div className="flex min-h-[25px] items-center gap-2.5 border-y border-accent py-[9px]">
+        <div className="flex min-h-[25px] items-center justify-between gap-2.5 border-y border-accent py-[9px]">
           <small className={eyebrow}>
             Path explorer
             {pathResult.kind === "found" &&
@@ -1854,6 +1914,7 @@ export default function Graph({
             {pathResult.kind === "contained" &&
               ` · ${pathResult.hierarchyIds.length - 1} ${pathResult.hierarchyIds.length - 1 === 1 ? "layer" : "layers"}`}
           </small>
+          {collapsePanelButton()}
         </div>
         {pathResult.kind === "idle" ? (
           <>
@@ -2075,8 +2136,9 @@ export default function Graph({
   function overviewPanel() {
     return (
       <>
-        <div className="flex min-h-[25px] items-center border-y border-accent py-[9px]">
+        <div className="flex min-h-[25px] items-center justify-between gap-2.5 border-y border-accent py-[9px]">
           <small className={eyebrow}>Map overview</small>
+          {collapsePanelButton()}
         </div>
         <div className="mt-[18px]">
           {model.subject.groups.map((grp) => overviewGroup(grp))}
@@ -2420,7 +2482,7 @@ export default function Graph({
   // Camera movement periodically re-renders Graph. These parts of the page do not
   // depend on the camera, the viewport size or the hovered concept, so they are built once
   // per change of everything else. Handlers inside read the camera and size through refs.
-  const stillDeps = [questionsOpen, clipboard, onCopyNode, model, layout, bundle, canEdit, busy, moves, persist, userState, onUpdateUserState, saved, storageMode, autoFocus, onChangeAutoFocus, expanded, onChangeExpanded, connectionView, largeVisual, chosen, focus, group, query, tag, armed, pathMode, pathFrom, pathTo, pathDirectedOnly, editorMode, openRelations, connectionFilter, onlySelected, preview, tree, confirm, panelKey, accent, last];
+  const stillDeps = [questionsOpen, panelOpen, clipboard, onCopyNode, model, layout, bundle, canEdit, busy, moves, persist, userState, onUpdateUserState, saved, storageMode, autoFocus, onChangeAutoFocus, expanded, onChangeExpanded, connectionView, largeVisual, chosen, focus, group, query, tag, armed, pathMode, pathFrom, pathTo, pathDirectedOnly, editorMode, openRelations, connectionFilter, onlySelected, preview, tree, confirm, panelKey, accent, last];
   const mapControls = useMemo(() => (
     <>
       <div className="pointer-events-auto col-span-full row-start-3 @[600px]:row-start-2 mx-auto flex w-full max-w-[540px] items-center gap-2 @[960px]:col-span-1 @[960px]:col-start-2 @[960px]:row-start-1">
@@ -2498,7 +2560,7 @@ export default function Graph({
             pressed={editorMode?.kind === "add-node"}
             disabled={packed}
             onClick={() => {
-              showDetails();
+              showDetails(true);
               setPathMode(false);
               setEditorMode({ kind: "add-node" });
             }}
@@ -2512,7 +2574,7 @@ export default function Graph({
             variant="ghost" tooltipSide="bottom"
             pressed={editorMode?.kind === "add-rel"}
             onClick={() => {
-              showDetails();
+              showDetails(true);
               setPathMode(false);
               setTag("");
               setEditorMode({
@@ -2531,7 +2593,7 @@ export default function Graph({
           pressed={pathMode}
           onClick={() => {
             setEditorMode(null);
-            showDetails();
+            showDetails(!pathMode);
             togglePathMode();
           }}
         />
@@ -2585,6 +2647,16 @@ export default function Graph({
           )}
         </AnimatePresence>
         <AppearanceSettings value={appearance} onSave={onChangeAppearance} />
+        <IconButton
+          icon={panelOpen ? PanelRightCloseIcon : PanelRightOpenIcon}
+          label={panelOpen ? "Hide details panel" : "Show details panel"}
+          tooltip={`${panelOpen ? "Hide" : "Show"} details panel (${DETAILS_PANEL_SHORTCUT_KEY})`}
+          aria-keyshortcuts={DETAILS_PANEL_SHORTCUT_KEY}
+          variant="ghost"
+          tooltipSide="bottom"
+          pressed={panelOpen}
+          onClick={() => setPanelOpen((open) => !open)}
+        />
       </div>
     </>
   ), [...stillDeps, packed, appearance, onChangeAppearance]);
@@ -2865,6 +2937,7 @@ export default function Graph({
       <Split
         guide={journey.on || pathMode}
         leftOpen={questionsOpen}
+        rightOpen={panelOpen}
         left={
           <QuestionsPane
             model={model}
@@ -3321,11 +3394,11 @@ export default function Graph({
             if (history.current && !editorMode) history.current.scroll = event.currentTarget.scrollTop;
           }}
           className={cn(
-            "inspector variant1 border-t-[3px] border-group min-w-0 overflow-auto wrap-anywhere @container",
+            "inspector variant1 flex-1 border-t-[3px] border-group min-w-0 min-[881px]:min-w-[var(--panel-size)] overflow-auto wrap-anywhere @container",
             folioTint,
             "bg-surface text-ink transition-[background-color] duration-300 motion-reduce:transition-none",
-            "p-[clamp(18px,calc(var(--panel)*0.055),32px)]",
-            "min-h-0 max-[881px]:row-start-1 max-[881px]:col-start-1",
+            "p-[clamp(18px,calc(var(--panel-size)*0.055),32px)]",
+            "min-h-0",
           )}
         >
           <motion.div

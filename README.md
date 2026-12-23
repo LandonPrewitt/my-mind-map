@@ -20,6 +20,7 @@ The animated examples let you pick out words, try different arrow directions and
 - Search for a node, group or `#tag`. Exact names appear first. In the path finder, search fills the start if it is empty, then the destination.
 - **All links** shows every connection. **Concepts** and **Things** keep connections where both ends have that meaning.
 - Drag empty space to pan, or pinch with two fingers to zoom and pan together. Click the zoom percentage to fit the current view.
+- Use the side-panel toggle in the map toolbar (or in the panel header) or press `]` to collapse or reopen the details panel. Your choice is remembered across reloads, and selecting nodes on the map leaves a collapsed panel closed until you open it or start editing.
 - On narrow screens, Questions shares the details area above the map. Open a linked node to see its details, or close Questions to return to the panel.
 - In **Q&A and notes**, the counts reflect your search. Opening a node centers it on the map, and opening a question reveals its card.
 

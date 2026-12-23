@@ -8,11 +8,13 @@ export default function Split({
   guide,
   left,
   leftOpen = false,
+  rightOpen = true,
 }: {
   children: [ReactNode, ReactNode];
   guide: boolean;
   left?: ReactNode;
   leftOpen?: boolean;
+  rightOpen?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [dims, setDims] = useState({ stack: false, total: 1400 });
@@ -45,6 +47,7 @@ export default function Split({
       max,
     ),
   );
+  const showPanel = stack ? rightOpen || (hasLeft && leftOpen) : rightOpen;
   const change = (n?: number) =>
     setRatios((old) => ({
       ...old,
@@ -69,9 +72,9 @@ export default function Split({
         "graphbody grid overflow-hidden rounded-card border border-line bg-surface shadow-raised",
         "min-[881px]:min-h-0 min-[881px]:flex-1 min-[881px]:grid-rows-[minmax(0,1fr)]",
         hasLeft
-          ? "grid-cols-[var(--left)_minmax(0,1fr)_12px_var(--panel)]"
-          : "grid-cols-[minmax(0,1fr)_12px_var(--panel)]",
-        "max-[881px]:h-[max(600px,calc(100dvh-120px))] max-[881px]:grid-cols-[minmax(0,1fr)] max-[881px]:grid-rows-[var(--panel)_12px_minmax(0,1fr)]",
+          ? "grid-cols-[var(--left)_minmax(0,1fr)_var(--divider)_var(--panel)]"
+          : "grid-cols-[minmax(0,1fr)_var(--divider)_var(--panel)]",
+        "max-[881px]:h-[max(600px,calc(100dvh-120px))] max-[881px]:grid-cols-[minmax(0,1fr)] max-[881px]:grid-rows-[var(--panel)_var(--divider)_minmax(0,1fr)]",
         // Glide to a new width when the guide opens or the size is reset; follow the pointer exactly while dragging.
         settled &&
           !dragging &&
@@ -81,7 +84,9 @@ export default function Split({
       ref={box}
       style={
         {
-          "--panel": extent + "px",
+          "--panel": showPanel ? extent + "px" : "0px",
+          "--panel-size": extent + "px",
+          "--divider": showPanel ? "12px" : "0px",
           "--left": leftWidth + "px",
         } as React.CSSProperties
       }
@@ -104,13 +109,15 @@ export default function Split({
           role="separator"
           // "divider" stays as a hook for graph.css (it stops text selection in the panel mid-drag).
           className={cn(
-            "divider group relative row-start-1 grid cursor-col-resize touch-none place-items-center bg-canvas select-none",
+            "divider group relative row-start-1 grid cursor-col-resize touch-none place-items-center bg-canvas select-none transition-opacity duration-200 motion-reduce:transition-none",
             hasLeft ? "col-start-3" : "col-start-2",
             "after:absolute after:inset-y-0 after:-inset-x-1 after:content-['']",
             "focus-visible:outline-none",
             "max-[881px]:row-start-2 max-[881px]:col-start-1 max-[881px]:cursor-row-resize max-[881px]:after:inset-x-0 max-[881px]:after:-inset-y-1.5",
+            !showPanel && "pointer-events-none overflow-hidden opacity-0",
           )}
-          tabIndex={0}
+          aria-hidden={!showPanel || undefined}
+          tabIndex={showPanel ? 0 : -1}
           aria-label="Resize details panel"
           aria-orientation={stack ? "horizontal" : "vertical"}
           aria-valuenow={extent}
@@ -157,7 +164,19 @@ export default function Split({
           />
         </div>
       </Tooltip>
-      <div className={stack && leftOpen && hasLeft ? "hidden" : "contents"}>{children[1]}</div>
+      <div
+        aria-hidden={!rightOpen}
+        inert={!rightOpen ? true : undefined}
+        className={cn(
+          "row-start-1 flex min-h-0 min-w-0 overflow-hidden transition-opacity duration-200 motion-reduce:transition-none",
+          hasLeft ? "col-start-4" : "col-start-3",
+          "max-[881px]:row-start-1 max-[881px]:col-start-1",
+          !rightOpen && "opacity-0",
+          stack && leftOpen && hasLeft && "hidden",
+        )}
+      >
+        {children[1]}
+      </div>
     </div>
   );
 }

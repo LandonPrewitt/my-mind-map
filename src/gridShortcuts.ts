@@ -43,7 +43,7 @@ export const gridShortcuts: Record<ShortcutScene, GridShortcut[]> = {
     { keys: [mod, "Shift", "Z"], does: "Redo a move", matches: e => withMod("z", true)(e) || withMod("y")(e) },
   ],
   "keys-mouse": [
-    { keys: ["Space", "Drag"], does: "Move the map", matches: held(" ") },
+    { keys: ["Space", "Drag"], does: "Move the map, even from a node", matches: held(" ") },
     { keys: ["Shift", "Click"], does: "Connect the selected node to another", matches: held("Shift") },
     { keys: ["Shift", "Drag"], does: "Move over a node without joining it", matches: held("Shift") },
     { keys: [isMac ? "⌥" : "Alt", "Drag"], does: "Move freely, without snapping", matches: held("Alt") },

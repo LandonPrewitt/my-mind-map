@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { mock } from "node:test";
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
 import { buildGraphModel } from "../src/engine/graphModel";
 import { noMoves, recordMove, restoreMove } from "../src/engine/moves";
 import { groupTree, itemsInBox, moveEntity, outermost, willDissolveGroups } from "../src/engine/spatial";
 import { ConceptsFileSchema, LayoutFileSchema, SubjectSchema, validateDataset, type DatasetBundle, type Point } from "../src/schema";
+import { HOLD_MS, useMapDrag } from "../src/useMapDrag";
 
 const spots: Record<string, [string, string | undefined, number, number]> = {
   a: ["top", "inner", 0, 0], b: ["top", "inner", 0, 100], c: ["top", undefined, 400, 0],
@@ -106,4 +109,85 @@ test("dropping several items onto a node or group puts them all in it without ov
   }
   // A selected group can never be dropped inside itself.
   assert.equal(moveEntity(bundle, model, ["top", "d"], "inner", { x: 0, y: 0 }), bundle);
+});
+
+/** Runs the real gesture code with stand-in pointer events and a clock the test controls. */
+function gestures() {
+  const log: string[] = [];
+  let map!: ReturnType<typeof useMapDrag>;
+  function Probe() {
+    map = useMapDrag(model, bundle, true, { current: { x: 0, y: 0, k: 1 } }, 1, cam => log.push(`pan ${cam.x},${cam.y}`),
+      async () => {}, () => {}, {
+        selection: [], boxModel: model, spaceHeld: false,
+        onCover: ids => log.push("cover " + ids.join()), onSelect: ids => log.push("select " + ids.join()),
+      });
+    return null;
+  }
+  renderToString(createElement(Probe));
+  const svg = {
+    parentElement: { getBoundingClientRect: () => ({ left: 0, top: 0 }) }, setPointerCapture() {}, closest: () => null,
+  };
+  const at = (p: Point) => ({
+    pointerId: 1, pointerType: "mouse", button: 0, isPrimary: true, clientX: p.x, clientY: p.y, target: svg, currentTarget: svg,
+  }) as unknown as Parameters<typeof map.start>[0];
+  return {
+    log, press: (p: Point) => map.start(at(p)), move: (p: Point) => map.update(at(p)),
+    release: (p: Point) => map.finish(at(p)), cancel: (p: Point) => map.cancel(at(p)),
+  };
+}
+
+test("only a press held still long enough draws a box; an earlier drag moves the map until release", t => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => mock.timers.reset());
+  const p = { x: 0, y: -500 };
+
+  const quick = gestures();
+  quick.press(p);
+  mock.timers.tick(HOLD_MS - 1);
+  quick.move({ x: 10, y: -500 });
+  mock.timers.tick(HOLD_MS * 2);
+  quick.move({ x: 20, y: -495 });
+  assert.equal(quick.release({ x: 20, y: -495 }), false);
+  assert.deepEqual(quick.log, ["pan 10,0", "pan 20,5", "pan 20,5"]);
+
+  const held = gestures(), [corner, q] = around("d", "e");
+  held.press(corner);
+  held.move({ x: corner.x + 2, y: corner.y + 2 });
+  mock.timers.tick(HOLD_MS);
+  held.move(q);
+  held.release(q);
+  assert.deepEqual(held.log, ["cover d,e", "select d,e"]);
+
+  // Without a drag, both a quick press and a held one are plain clicks.
+  for (const wait of [0, HOLD_MS]) {
+    const click = gestures();
+    click.press(p);
+    mock.timers.tick(wait);
+    assert.equal(click.release(p), true);
+    mock.timers.tick(HOLD_MS);
+    click.move({ x: 50, y: 0 });
+    assert.deepEqual(click.log, []);
+  }
+});
+
+test("the box reports what it covers only when that changes, and selects exactly that", t => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => mock.timers.reset());
+  const [p, onlyD] = around("d"), [, both] = around("d", "e"), [top, topEnd] = around("top");
+  const draw = gestures();
+  draw.press(p);
+  mock.timers.tick(HOLD_MS);
+  for (const to of [{ x: p.x + 9, y: p.y + 9 }, { x: p.x + 12, y: p.y + 12 }, onlyD, both, { x: both.x + 3, y: both.y }, onlyD])
+    draw.move(to);
+  draw.release(onlyD);
+  assert.deepEqual(draw.log, ["cover ", "cover d", "cover d,e", "cover d", "select d"]);
+
+  // A covered group stands for its contents. Cancelling takes the highlight away and selects nothing.
+  const cancelled = gestures();
+  cancelled.press(top);
+  mock.timers.tick(HOLD_MS);
+  cancelled.move(topEnd);
+  cancelled.cancel(topEnd);
+  assert.equal(cancelled.release(topEnd), false);
+  assert.deepEqual(cancelled.log, ["cover top", "cover "]);
 });

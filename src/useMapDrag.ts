@@ -1,8 +1,11 @@
-import { useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import type { DatasetBundle, Point } from "./schema";
 import type { GraphModel } from "./engine/graphModel";
 import { dropTarget, itemsInBox, members, moveEntity, parentOf, willDissolveGroups } from "./engine/spatial";
 import { snapGroupDrag, type AlignmentGuide } from "./engine/snap";
+
+/** How long to hold still on empty space before a drag draws a selection box instead of moving the map. */
+export const HOLD_MS = 300;
 
 type Camera = Point & { k: number };
 type Gesture = {
@@ -10,8 +13,12 @@ type Gesture = {
   start: Point;
   cam: Camera;
   moved: boolean;
-  /** Where on the map a selection box starts. */
+  /** Runs until a press on empty space has been held long enough to draw a selection box. */
+  hold?: ReturnType<typeof setTimeout>;
+  /** Where on the map the selection box starts, once the press has been held. */
   corner?: Point;
+  /** What the selection box covers, once it is being drawn. */
+  covered?: string[];
   id?: string;
   /** Everything picked up with `id`: the whole selection, or just that item. */
   ids: string[];
@@ -57,10 +64,12 @@ export function useMapDrag(
   camera: { current: Camera }, fitScale: number, pan: (cam: Camera) => void,
   save: (bundle: DatasetBundle) => Promise<unknown>,
   onConvert: (conversion: DragConversion) => void,
-  { selection, boxModel, onSelect, spaceHeld }: {
+  { selection, boxModel, onCover, onSelect, spaceHeld }: {
     selection: string[];
     /** The map as drawn, when a mouse drag from empty space may select items on it. */
     boxModel: GraphModel | null;
+    /** Called while the box is drawn, only when what it covers changes. */
+    onCover: (ids: string[]) => void;
     onSelect: (ids: string[]) => void;
     spaceHeld: boolean;
   },
@@ -70,6 +79,38 @@ export function useMapDrag(
   const pinch = useRef<ReturnType<typeof pinchGeometry> | null>(null);
   const [preview, show] = useState<Preview | null>(null);
   const [box, showBox] = useState<[Point, Point] | null>(null);
+
+  function end(d: Gesture) {
+    clearTimeout(d.hold);
+    drag.current = null;
+    showBox(null);
+  }
+
+  function abandon(d: Gesture) {
+    end(d);
+    if (d.covered) onCover([]);
+  }
+
+  useEffect(() => {
+    function stop(e: globalThis.Event) {
+      const d = drag.current;
+      if (!d?.hold && !d?.corner) return;
+      if (e instanceof KeyboardEvent) {
+        if (e.key !== "Escape") return;
+        // This press only cancels the box; it must not also close something else.
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+      abandon(d);
+    }
+    window.addEventListener("blur", stop);
+    window.addEventListener("keydown", stop, true);
+    return () => {
+      window.removeEventListener("blur", stop);
+      window.removeEventListener("keydown", stop, true);
+    };
+  });
+  useEffect(() => () => clearTimeout(drag.current?.hold), []);
 
   function start(e: Event) {
     if (e.pointerType === "touch" && touches.current.size === 1 && drag.current) {
@@ -93,14 +134,21 @@ export function useMapDrag(
     const ids = grabbed ? selection : id ? [id] : [];
     // Touch has no Space key, so one finger keeps panning.
     const boxing = !panning && !!boxModel && e.pointerType !== "touch" && e.target === e.currentTarget;
-    drag.current = {
+    const d: Gesture = drag.current = {
       // With Space held, even a press without movement must not count as a click.
       pointer: e.pointerId, start: { x: e.clientX, y: e.clientY }, cam: camera.current, moved: panning,
-      corner: boxing ? mapPoint(e, camera.current) : undefined,
       id: grabbed ?? id ?? undefined,
       ids,
       moving: new Set(ids.flatMap(item => [...members(model, item)])),
     };
+    if (boxing) {
+      const corner = mapPoint(e, camera.current);
+      d.hold = setTimeout(() => {
+        d.hold = undefined;
+        d.corner = corner;
+        showBox([corner, corner]);
+      }, HOLD_MS);
+    }
     e.currentTarget.setPointerCapture(e.pointerId);
   }
 
@@ -119,8 +167,17 @@ export function useMapDrag(
     const x = e.clientX - d.start.x, y = e.clientY - d.start.y;
     if (!d.moved && Math.hypot(x, y) <= 4) return;
     d.moved = true;
+    // Moving before the hold is over makes this a drag of the map until release.
+    clearTimeout(d.hold);
+    d.hold = undefined;
     if (d.corner) {
-      showBox([d.corner, mapPoint(e, camera.current)]);
+      const point = mapPoint(e, camera.current);
+      showBox([d.corner, point]);
+      const covered = boxModel ? itemsInBox(boxModel, d.corner, point) : [];
+      if (covered.length !== d.covered?.length || covered.some((id, i) => id !== d.covered![i])) {
+        d.covered = covered;
+        onCover(covered);
+      }
       return;
     }
     if (!d.id) {
@@ -154,9 +211,8 @@ export function useMapDrag(
   function cancel(e: Event) {
     if (releasePinch(e)) return;
     if (drag.current?.pointer !== e.pointerId) return;
-    drag.current = null;
+    abandon(drag.current);
     show(null);
-    showBox(null);
   }
 
   function finish(e: Event) {
@@ -164,9 +220,8 @@ export function useMapDrag(
     const d = drag.current;
     if (!d || d.pointer !== e.pointerId) return false;
     const result = update(e);
-    drag.current = null;
-    showBox(null);
-    if (d.corner && d.moved && boxModel) onSelect(itemsInBox(boxModel, d.corner, mapPoint(e, camera.current)));
+    end(d);
+    if (d.covered) onSelect(d.covered);
     if (result && d.id && enabled) {
       if (result.targetIsConcept || result.dissolving.length) {
         onConvert({

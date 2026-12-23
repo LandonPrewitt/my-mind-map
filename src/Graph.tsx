@@ -716,7 +716,7 @@ export default function Graph({
   const fitScale = useMemo(() => fit(allPoints, [], size.w, size.h, 110).k, [allPoints, size]);
   const gesture = useMapDrag(model, bundle, canEdit && !busy && !packed && !pathMode && !focus && (!editorMode || !!second),
     camRef, fitScale, trackInput, next => onSaveBundle(next, recordMove(moves, bundle)), triggerMorph,
-    { selection: multi, boxModel: pathMode || focus ? null : display, onSelect: selectBoxed, spaceHeld });
+    { selection: multi, boxModel: pathMode || focus ? null : display, onCover: previewBoxed, onSelect: selectBoxed, spaceHeld });
   const canModifyMap = canEdit && !busy && !packed && !editorMode && !gesture.preview;
   const canKeepPacked = packed && canEdit && !editorMode && !gesture.preview && !!offsets;
   async function keepPackedLayout() {
@@ -1485,6 +1485,12 @@ export default function Graph({
     setBoxed([]);
     setGroup(-1);
     search("");
+  }
+
+  /** Shows what the selection box covers as selected while it is still being drawn. */
+  function previewBoxed(ids: string[]) {
+    clearSelection();
+    setBoxed(ids);
   }
 
   function selectBoxed(ids: string[]) {
@@ -3511,8 +3517,7 @@ export default function Graph({
             aria-label="Interactive mind map"
             className={cn(
               "absolute block touch-none select-none",
-              // Without a selection box to draw, dragging the background moves the map.
-              spaceHeld || pathMode || focus ? "cursor-grab active:cursor-grabbing" : "cursor-default",
+              gesture.box ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing",
               spaceHeld && "[&_*]:cursor-[inherit]!",
             )}
             style={{
@@ -3881,16 +3886,24 @@ export default function Graph({
                 </AnimatePresence>
               </g>
               {gesture.box && (
-                <path
-                  aria-hidden="true"
-                  d={`M${gesture.box[0].x} ${gesture.box[0].y}H${gesture.box[1].x}V${gesture.box[1].y}H${gesture.box[0].x}Z`}
-                  fill="var(--mint)"
-                  fillOpacity={0.1}
-                  stroke="var(--mint)"
-                  strokeWidth={1.5}
-                  vectorEffect="non-scaling-stroke"
-                  className="pointer-events-none"
-                />
+                <g aria-hidden="true" className="pointer-events-none" fill="var(--mint)" fillOpacity={0.1} stroke="var(--mint)">
+                  {/* Shows that the press was held long enough, then fades once the box is drawn. */}
+                  <circle
+                    cx={gesture.box[0].x}
+                    cy={gesture.box[0].y}
+                    r={11 / cam.k}
+                    vectorEffect="non-scaling-stroke"
+                    className={cn(
+                      "transition-opacity duration-200 ease-fluid starting:opacity-0 motion-reduce:transition-none",
+                      gesture.box[0] === gesture.box[1] ? "opacity-60" : "opacity-0",
+                    )}
+                  />
+                  <path
+                    d={`M${gesture.box[0].x} ${gesture.box[0].y}H${gesture.box[1].x}V${gesture.box[1].y}H${gesture.box[0].x}Z`}
+                    strokeWidth={1.5}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                </g>
               )}
             </g>
           </svg>

@@ -1,12 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  clusterClickAction,
   confirmDialogKeyAction,
   doubleClickTarget,
   isUnconnectedPair,
+  selectedEntityId,
   shouldTriggerBackspaceDelete,
   toggleConcept,
 } from "../src/engine/selection";
+import { addRelationshipToBundle } from "../src/engine/mutations";
+import { buildGraphModel } from "../src/engine/graphModel";
+import { ConceptsFileSchema, SubjectSchema, validateDataset, type DatasetBundle } from "../src/schema";
 
 test("Shift selects in order and ignores a third concept", () => {
   const single = toggleConcept("", "", "a");
@@ -20,6 +25,86 @@ test("Shift toggles either endpoint and never duplicates a concept", () => {
   assert.deepEqual(toggleConcept("a", "b", "a"), ["b", ""]);
   assert.deepEqual(toggleConcept("a", "b", "b"), ["a", ""]);
   assert.deepEqual(toggleConcept("a", "", "a"), ["", ""]);
+});
+
+test("Shift+click on a group picks it for connection while plain click filters", () => {
+  assert.equal(clusterClickAction(false, false), "filter");
+  assert.equal(clusterClickAction(false, true), "pick");
+  assert.equal(clusterClickAction(true, false), "pick");
+  assert.equal(clusterClickAction(true, true), "pick");
+});
+
+test("Shift+click pairs standalone nodes, groups, and grouped child nodes in any order", () => {
+  // Standalone -> Shift+click group
+  const standaloneFirst = selectedEntityId("anthropic", "", "");
+  assert.deepEqual(toggleConcept(standaloneFirst, "", "ai-labs"), ["anthropic", "ai-labs"]);
+
+  // Group selected via @group tag -> Shift+click standalone, child, or another group
+  const groupFirst = selectedEntityId("stale-concept", "@ai-labs", "ai-labs");
+  assert.equal(groupFirst, "ai-labs");
+  assert.deepEqual(toggleConcept(groupFirst, "", "anthropic"), ["ai-labs", "anthropic"]);
+  assert.deepEqual(toggleConcept(groupFirst, "", "open-ai"), ["ai-labs", "open-ai"]);
+  assert.deepEqual(toggleConcept(groupFirst, "", "other-group"), ["ai-labs", "other-group"]);
+
+  // Group selected via Shift+click (no @tag) -> Shift+click standalone
+  const groupChosen = selectedEntityId("ai-labs", "", "ai-labs");
+  assert.deepEqual(toggleConcept(groupChosen, "", "anthropic"), ["ai-labs", "anthropic"]);
+
+  // Non-group tag filter ignores stale chosen concept
+  const tagFiltered = selectedEntityId("anthropic", "#labs", "");
+  assert.equal(tagFiltered, "");
+  assert.deepEqual(toggleConcept(tagFiltered, "", "open-ai"), ["open-ai", ""]);
+});
+
+test("connecting a standalone node to a group validates and keeps the node outside the group", () => {
+  const bundle: DatasetBundle = {
+    subject: SubjectSchema.parse({
+      schemaVersion: 1,
+      slug: "ai-ecosystem",
+      title: "AI Ecosystem",
+      scope: "Test map",
+      learningGoals: ["Connect standalone nodes and groups"],
+      groups: [
+        { id: "ai-labs", name: "AI Labs", color: "#d4b483", definition: "Organizations building frontier models." },
+      ],
+    }),
+    concepts: ConceptsFileSchema.parse({
+      concepts: [
+        { id: "anthropic", name: "Anthropic", groupId: "", definition: "AI safety company." },
+        { id: "open-ai", name: "Open AI", groupId: "ai-labs", definition: "AI research lab." },
+      ],
+    }),
+    relationships: { relationships: [] },
+    taxonomy: { categories: [] },
+    layout: {
+      mode: "manual",
+      positions: {
+        anthropic: { x: 0, y: -180 },
+        "open-ai": { x: 0, y: 120 },
+      },
+    },
+  };
+
+  const next = addRelationshipToBundle(bundle, {
+    from: "anthropic",
+    to: "ai-labs",
+    direction: "one",
+    label: "competes with",
+    explanation: "Anthropic is connected to the AI Labs group without being inside it.",
+  });
+
+  const validation = validateDataset(next);
+  assert.equal(validation.ok, true);
+  assert.deepEqual(validation.errors, []);
+  assert.equal(next.concepts.concepts.find((c) => c.id === "anthropic")?.groupId, "");
+  assert.equal(next.concepts.concepts.find((c) => c.id === "open-ai")?.groupId, "ai-labs");
+
+  const model = buildGraphModel(next);
+  assert.ok(model.boundsById.has("anthropic"));
+  assert.ok(model.boundsById.has("ai-labs"));
+  assert.equal(model.related("anthropic").length, 1);
+  assert.equal(model.related("ai-labs").length, 1);
+  assert.equal(isUnconnectedPair("anthropic", "ai-labs", model.related("anthropic")), false);
 });
 
 test("double-click focuses the same node with auto-focus off", () => {

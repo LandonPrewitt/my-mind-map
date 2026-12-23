@@ -63,6 +63,16 @@ export function confirmDialogKeyAction(
   return null;
 }
 
+export function selectedEntityId(chosen: string, tag: string, selectedGroupId: string): string {
+  return tag ? selectedGroupId : chosen;
+}
+
+export type ClusterClickAction = "pick" | "filter";
+
+export function clusterClickAction(pathMode: boolean, shiftKey: boolean): ClusterClickAction {
+  return pathMode || shiftKey ? "pick" : "filter";
+}
+
 export function toggleConcept(first: string, second: string, id: string): [string, string] {
   if (id === first) return [second, ""];
   if (id === second) return [first, ""];

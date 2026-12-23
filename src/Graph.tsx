@@ -4,7 +4,14 @@ import { AppearanceSettings } from "./AppearanceSettings";
 import { MeaningIcon, NodeFace, Decoration, TextureDefs, borderStroke, dimmedOpacity, edgeOpacity, highlightNode, nodeOpacity, outline } from "./NodeFace";
 import { estimateText, mapFonts, useMapFont } from "./mapFonts";
 import type { Appearance } from "./schema/appearance";
-import { doubleClickTarget, isUnconnectedPair, shouldTriggerBackspaceDelete, toggleConcept } from "./engine/selection";
+import {
+  clusterClickAction,
+  doubleClickTarget,
+  isUnconnectedPair,
+  selectedEntityId,
+  shouldTriggerBackspaceDelete,
+  toggleConcept,
+} from "./engine/selection";
 import { copyNode, pasteNode, type NodeClipboard } from "./engine/clipboard";
 import { CopyIcon } from "./components/icons/copy";
 import { Button } from "./components/ui/Button";
@@ -606,7 +613,7 @@ export default function Graph({
   const selectedGroupId = tag.startsWith("@") ? tag.slice(1)
     : !tag && model.entityById.get(chosen)?.kind === "group" ? chosen : "";
   const panelTag = tag || (selectedGroupId ? "@" + selectedGroupId : "");
-  const copyId = tag ? selectedGroupId : chosen;
+  const copyId = selectedEntityId(chosen, tag, selectedGroupId);
   const canCopy = !!copyId && !pathMode && !editorMode && !busy && !gesture.preview;
   const canDelete = canModifyMap && !pathMode && !!copyId && model.entityById.has(copyId);
   function copySelection() {
@@ -1189,7 +1196,7 @@ export default function Graph({
     if (!shift) showDetails();
     if (shift && !pathMode) {
       if (busy || (editorMode && !second)) return;
-      const [first, next] = toggleConcept(tag ? "" : chosen, second, id);
+      const [first, next] = toggleConcept(selectedEntityId(chosen, tag, selectedGroupId), second, id);
       if (second && next === second) return;
       setTag("");
       search("");
@@ -2082,7 +2089,7 @@ export default function Graph({
     "--group-color":
       tag.startsWith("@") && tagged.length
         ? tagged[0].color
-        : (selected?.color ?? model.groups[0]?.color ?? "#65eac1"),
+        : (selectedGroup?.color ?? selected?.color ?? model.groups[0]?.color ?? "#65eac1"),
   } as React.CSSProperties;
 
   const dot = cam.k * 42;
@@ -2169,6 +2176,7 @@ export default function Graph({
         -box.height / 2 + (topPad + labelSize * 0.68) / 2;
       const isSelectedBox =
         selectedGroupId === box.id ||
+        second === box.id ||
         (pathMode && pathNodeSet.has(box.id));
       const isNeighborBox = neighbors.has(box.id);
       const moving = packMoving || preview?.moving.has(box.id);
@@ -2230,7 +2238,7 @@ export default function Graph({
         </g>
       );
     }), [
-    focus, display, preview, appearance, mapFont, cam.k, selectedGroupId, pathMode,
+    focus, display, preview, appearance, mapFont, cam.k, selectedGroupId, second, pathMode,
     pathNodeSet, neighbors, packMoving, connectionFilter, activeContainers,
   ]);
 
@@ -2783,6 +2791,7 @@ export default function Graph({
             </>
           ) : editorMode?.kind === "add-rel" ? (
             <RelationshipEditorForm
+              key={(editorMode.fromId ?? "") + ":" + (editorMode.fixedTo ?? "")}
               model={model}
               canUpload={canEdit && storageMode === "disk"}
               initialFrom={editorMode.fromId}
@@ -3036,7 +3045,7 @@ export default function Graph({
                   pick(node.getAttribute("data-concept")!, e.shiftKey);
                 else if (node) {
                   const clusterId = node.getAttribute("data-cluster")!;
-                  if (pathMode) pick(clusterId);
+                  if (clusterClickAction(pathMode, e.shiftKey) === "pick") pick(clusterId, e.shiftKey);
                   else filterBy("@" + clusterId);
                 } else deselect();
               } else {

@@ -19,6 +19,7 @@ Five steps teach the grid's keyboard shortcuts: working on a node, saving, findi
 
 ### Map controls
 
+- A map opens with nothing selected, and the side panel shows the map overview. This also applies when you refresh the page or switch maps.
 - Click the search icon in the map toolbar or press `/` to open search and link filtering. Search for a node, group or `#tag`; exact names appear first. In the path finder, search fills the start if it is empty, then the destination.
 - **All links** shows every connection. **Concepts** and **Things** keep connections where both ends have that meaning.
 - Move the map by dragging empty space, by scrolling with two fingers, or by holding Space and dragging from anywhere, even over a node. Pinch, or hold Ctrl/Cmd while scrolling, to zoom. A plain mouse wheel moves the map up and down. On a touch screen, drag empty space with one finger to move the map and pinch to zoom. Click the zoom percentage to fit the current view.

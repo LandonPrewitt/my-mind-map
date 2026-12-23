@@ -43,7 +43,7 @@ export const steps: TourStep[] = [
   {
     scene: "properties",
     title: "One node or a group?",
-    text: "Use the pencil to edit your node. Keep Single item for one idea. Choose Group if it should hold other nodes, like Planets holding Earth and Mars.",
+    text: "Select your node, then use the pencil to edit it. Keep Single item for one idea. Choose Group if it should hold other nodes, like Planets holding Earth and Mars.",
     targets: ["structure", "edit"],
   },
   {

@@ -420,7 +420,7 @@ export default function Graph({
   const [size, resize] = useState({ w: 1200, h: 830 });
   const camera = useCamera();
   const { cam, camRef, move, track } = camera;
-  const [chosen, choose] = useState(model.defaultConceptId);
+  const [chosen, choose] = useState("");
   // Keep the displayed neighborhood independent of the inspected concept.
   const [focus, isolate] = useState("");
   const [group, setGroup] = useState(-1);

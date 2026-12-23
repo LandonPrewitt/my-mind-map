@@ -39,6 +39,13 @@ export function canStartInlineEdit(state: {
   return state.canEdit && !state.isEditing && !state.isLinkTarget;
 }
 
+/** Whether a key pressed while editing an inline description saves it: Escape or Ctrl/Cmd+Enter. */
+export function shouldSaveInlineDescription(e: ShortcutKeyEvent): boolean {
+  if (e.defaultPrevented || e.isComposing || e.altKey || e.shiftKey) return false;
+  const modified = Boolean(e.ctrlKey || e.metaKey);
+  return (e.key === "Escape" && !modified) || (e.key === "Enter" && modified);
+}
+
 /** Drop ids that no longer exist or no longer have a description; preserve reference when unchanged. */
 export function pruneExpandedNodes(
   expandedIds: readonly string[],

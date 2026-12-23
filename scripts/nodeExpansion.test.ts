@@ -6,6 +6,7 @@ import {
   hasInlineDescription,
   promoteExpandedNode,
   pruneExpandedNodes,
+  shouldSaveInlineDescription,
   shouldTriggerExpandDescription,
   toggleExpandedNode,
 } from "../src/engine/nodeExpansion";
@@ -20,6 +21,17 @@ test("hasInlineDescription is true only when a non-whitespace definition exists"
   assert.equal(hasInlineDescription({ definition: null }), false);
   assert.equal(hasInlineDescription({ definition: "Low-Rank Adaptation" }), true);
   assert.equal(hasInlineDescription({ definition: "**Bold** _markdown_" }), true);
+});
+
+test("Escape and Ctrl/Cmd+Enter save an inline description instead of discarding it", () => {
+  assert.equal(shouldSaveInlineDescription({ key: "Escape" }), true);
+  assert.equal(shouldSaveInlineDescription({ key: "Enter", ctrlKey: true }), true);
+  assert.equal(shouldSaveInlineDescription({ key: "Enter", metaKey: true }), true);
+
+  // Plain Enter adds a line, and keys already handled or used by an input method are left alone
+  assert.equal(shouldSaveInlineDescription({ key: "Enter" }), false);
+  assert.equal(shouldSaveInlineDescription({ key: "Escape", defaultPrevented: true }), false);
+  assert.equal(shouldSaveInlineDescription({ key: "Escape", isComposing: true }), false);
 });
 
 test("toggleExpandedNode expands, collapses, and orders most recently expanded last", () => {

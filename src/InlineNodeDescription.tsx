@@ -13,7 +13,11 @@ import { RichMarkdownEditor } from "./components/RichMarkdownEditor";
 import { CheckIcon } from "./components/icons/check";
 import { XIcon } from "./components/icons/x";
 import { IconButton } from "./components/ui/IconButton";
-import { canStartInlineEdit, expandButtonPosition } from "./engine/nodeExpansion";
+import {
+  canStartInlineEdit,
+  expandButtonPosition,
+  shouldSaveInlineDescription,
+} from "./engine/nodeExpansion";
 import { cn } from "./lib/cn";
 import { contrast } from "./NodeFace";
 import type { Point } from "./schema";
@@ -23,7 +27,7 @@ const isMac =
   typeof navigator !== "undefined" &&
   /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
 
-const saveShortcutTooltip = isMac ? "Save (⌘↵)" : "Save (Ctrl+Enter)";
+const saveShortcutTooltip = isMac ? "Save (Esc or ⌘↵)" : "Save (Esc or Ctrl+Enter)";
 
 const stopCanvasEvent = (e: SyntheticEvent) => {
   e.stopPropagation();
@@ -200,21 +204,12 @@ export const InlineDescriptionCard = memo(function InlineDescriptionCard({
     (e: ReactKeyboardEvent<HTMLDivElement>) => {
       if (!editing) return;
       e.stopPropagation();
-      if (e.key === "Escape" && !e.defaultPrevented) {
-        e.preventDefault();
-        handleCancel();
-      } else if (
-        (e.metaKey || e.ctrlKey) &&
-        !e.altKey &&
-        !e.shiftKey &&
-        e.key === "Enter" &&
-        !e.defaultPrevented
-      ) {
+      if (shouldSaveInlineDescription(e.nativeEvent)) {
         e.preventDefault();
         void handleSave();
       }
     },
-    [editing, handleCancel, handleSave],
+    [editing, handleSave],
   );
 
   return (
@@ -278,7 +273,8 @@ export const InlineDescriptionCard = memo(function InlineDescriptionCard({
                   compact
                   autoFocus="end"
                   onSubmit={() => void handleSave()}
-                  onCancel={handleCancel}
+                  // The editor calls onCancel on Escape, which saves here; only the X button discards.
+                  onCancel={() => void handleSave()}
                 />
                 <div className="mt-1.5 flex items-center justify-between gap-2">
                   {error ? (
@@ -292,7 +288,7 @@ export const InlineDescriptionCard = memo(function InlineDescriptionCard({
                     <IconButton
                       icon={XIcon}
                       label="Cancel"
-                      tooltip="Cancel (Esc)"
+                      tooltip="Discard changes"
                       variant="ghost"
                       size="sm"
                       iconSize={14}

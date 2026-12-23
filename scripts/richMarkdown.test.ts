@@ -235,3 +235,12 @@ test("toggles underline mark, combines with other marks, and ignores attributed 
   assert.equal(hasUnderlineMark, false);
 });
 
+test("the reading view keeps the same empty lines as the editor", () => {
+  const isEmpty = (block: { type: string; children?: unknown[]; content?: unknown[] }) =>
+    block.type === "paragraph" && !(block.children ?? block.content)?.length;
+  for (const md of ["a\n\nb", "a\n\n\nb", "a\n\n\n\nb", "a\n\n\n\n\n\nb", "1. x\n2. y\n\n\n\nb", "a\n\n\n\n- x"]) {
+    const edited = parseRichMarkdown(md).content ?? [];
+    assert.deepEqual(parseMarkdown(md).map(isEmpty), edited.map(isEmpty), JSON.stringify(md));
+  }
+  assert.equal(markdownToPlainText("a\n\n\n\nb"), markdownToPlainText("a\n\nb"));
+});

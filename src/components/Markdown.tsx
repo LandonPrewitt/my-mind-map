@@ -179,7 +179,7 @@ function renderBlocks(blocks: MarkdownBlock[], keyPrefix: string, dropCap: boole
               useDropCap && DEFINITION_DROP_CAP_CLASS,
             )}
           >
-            {renderInlines(block.children, key)}
+            {block.children.length ? renderInlines(block.children, key) : <br />}
           </p>
         );
       }

@@ -9,6 +9,7 @@ export type MarkdownInline =
   | { type: "link"; href: string; title?: string; children: MarkdownInline[] };
 
 export type MarkdownBlock =
+  /** No children means an empty line the writer added on purpose. */
   | { type: "paragraph"; children: MarkdownInline[] }
   | { type: "heading"; level: 1 | 2 | 3 | 4 | 5 | 6; children: MarkdownInline[] }
   | { type: "code"; language?: string; value: string }
@@ -169,6 +170,16 @@ export function parseMarkdown(source: string): MarkdownBlock[] {
   return parseBlocks(lines);
 }
 
+/**
+ * How many empty paragraphs the blank lines just before `index` stand for. One or two blank
+ * lines only separate blocks; the rich-text editor saves each empty line as two more.
+ */
+function emptyParagraphsBefore(lines: string[], index: number): number {
+  let blank = 0;
+  while (blank < index && isBlank(lines[index - blank - 1]!)) blank++;
+  return Math.max(0, Math.floor((blank - 1) / 2));
+}
+
 function parseBlocks(lines: string[]): MarkdownBlock[] {
   const blocks: MarkdownBlock[] = [];
   let i = 0;
@@ -179,6 +190,10 @@ function parseBlocks(lines: string[]): MarkdownBlock[] {
     if (isBlank(line)) {
       i++;
       continue;
+    }
+
+    if (blocks.length) {
+      for (let n = emptyParagraphsBefore(lines, i); n > 0; n--) blocks.push({ type: "paragraph", children: [] });
     }
 
     // Fenced code block

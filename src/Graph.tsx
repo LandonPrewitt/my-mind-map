@@ -6,6 +6,7 @@ import { estimateText, mapFonts, useMapFont } from "./mapFonts";
 import type { Appearance } from "./schema/appearance";
 import {
   clusterClickAction,
+  doubleClickAction,
   doubleClickTarget,
   isUnconnectedPair,
   quickDeleteTarget,
@@ -1030,7 +1031,7 @@ export default function Graph({
   }
 
   const emptyClicks = useRef(0);
-  const firstNode = useRef({ id: "", moved: false });
+  const firstNode = useRef({ id: "", moved: false, onTitle: false });
   const clickCount = useRef(0);
   async function createConceptAt(
     point: Point,
@@ -2641,6 +2642,7 @@ export default function Graph({
               textAnchor={isTop ? "middle" : "start"}
               x={isTop ? 0 : -box.width / 2 + sidePad}
               data-cluster={box.id}
+              data-entity-title=""
               y={labelY}
               fill="var(--ink)"
               fillOpacity={isDissolving ? 0.72 : isTop ? 0.96 : 0.88}
@@ -3557,9 +3559,8 @@ export default function Graph({
             onLostPointerCapture={gesture.cancel}
             onPointerUp={(e) => {
               if (gesture.finish(e)) {
-                const node = document
-                  .elementFromPoint(e.clientX, e.clientY)
-                  ?.closest("[data-concept],[data-cluster],[data-link]");
+                const hit = document.elementFromPoint(e.clientX, e.clientY);
+                const node = hit?.closest("[data-concept],[data-cluster],[data-link]");
                 emptyClicks.current = node ? 0 : emptyClicks.current + 1;
                 // Capture retargets clicks to the SVG. Auto-focus can move the
                 // first node away from the pointer before the second release.
@@ -3570,10 +3571,11 @@ export default function Graph({
                 firstNode.current = {
                   id: eligible && clickCount.current === 1 ? id : "",
                   moved: autoFocus && (!!focus || armed === id || !!node?.hasAttribute("data-cluster")),
+                  onTitle: !!hit?.hasAttribute("data-entity-title"),
                 };
                 if (target && model.entityById.has(target)) {
                   emptyClicks.current = 0;
-                  if (canModifyMap && !pathMode) startInlineTitleRename(target);
+                  if (doubleClickAction(canModifyMap, first.onTitle) === "rename") startInlineTitleRename(target);
                   else open(target);
                 } else if (node?.hasAttribute("data-link"))
                   explain(Number(node.getAttribute("data-link")));

@@ -101,6 +101,13 @@ export function doubleClickTarget(
   return mapMoved || first === current ? first : "";
 }
 
+export type DoubleClickAction = "rename" | "open";
+
+/** Only the first click's hit counts: auto-focus can move the title away before the second. */
+export function doubleClickAction(canRename: boolean, firstClickOnTitle: boolean): DoubleClickAction {
+  return canRename && firstClickOnTitle ? "rename" : "open";
+}
+
 export function isUnconnectedPair(
   first: string,
   second: string,

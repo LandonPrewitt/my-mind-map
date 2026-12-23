@@ -328,6 +328,7 @@ export const NodeFace = memo(function NodeFace({
         words.map((word, j) => (
           <text
             key={j}
+            data-entity-title=""
             textAnchor="middle"
             dominantBaseline="central"
             y={(j - (words.length - 1) / 2) * 15}

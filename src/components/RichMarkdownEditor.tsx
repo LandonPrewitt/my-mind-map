@@ -135,6 +135,8 @@ export function RichMarkdownEditor({
 
   // Custom inline link editor state (avoids browser prompt()).
   const [linkOpen, setLinkOpen] = useState(false);
+  const linkOpenRef = useRef(linkOpen);
+  linkOpenRef.current = linkOpen;
   const [linkUrl, setLinkUrl] = useState("");
   const [linkError, setLinkError] = useState("");
   const linkInputRef = useRef<HTMLInputElement | null>(null);
@@ -176,6 +178,9 @@ export function RichMarkdownEditor({
       requestAnimationFrame(() => editorRef.current?.commands.focus());
     }
   }, []);
+
+  const closeLinkEditorRef = useRef(closeLinkEditor);
+  closeLinkEditorRef.current = closeLinkEditor;
 
   const applyLink = useCallback(() => {
     const editor = editorRef.current;
@@ -259,11 +264,21 @@ export function RichMarkdownEditor({
             !event.ctrlKey &&
             !event.metaKey &&
             !event.shiftKey &&
-            onCancelRef.current
+            !event.isComposing &&
+            !event.repeat
           ) {
-            event.preventDefault();
-            onCancelRef.current();
-            return true;
+            if (linkOpenRef.current) {
+              event.preventDefault();
+              event.stopPropagation();
+              closeLinkEditorRef.current(true);
+              return true;
+            }
+            if (onCancelRef.current) {
+              event.preventDefault();
+              event.stopPropagation();
+              onCancelRef.current();
+              return true;
+            }
           }
           if (
             (event.metaKey || event.ctrlKey) &&
@@ -710,6 +725,13 @@ export function RichMarkdownEditor({
             exit={{ height: 0, opacity: 0, overflow: "hidden" }}
             transition={barTransition}
             className="border-b border-line/70 bg-surface/75"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                closeLinkEditor(true);
+              }
+            }}
           >
             <div className="flex flex-col gap-1 px-2 py-1.5">
               <div className="flex items-center gap-1">

@@ -26,6 +26,7 @@ import {
   type DraftValidation,
   type NormalizedEntityDraft,
 } from "./engine/autoSave";
+import { shouldExitEditModeOnEscape } from "./engine/editorShortcuts";
 import { parseParentTags } from "./engine/tagLookup";
 import { ParentTagsInput } from "./ParentTagsInput";
 import type { ConceptView, GraphEntity, GraphModel, TaxonomyTree } from "./engine/graphModel";
@@ -81,18 +82,60 @@ const textareaClass = cn(fieldClass, "resize-y");
 /** Select triggers sized to line up with the text inputs. */
 const selectClass = "h-[38px] w-full rounded-lg bg-canvas font-normal";
 
+const BLOCKING_OVERLAY_SELECTOR =
+  '[aria-modal="true"], [role="dialog"], [role="alertdialog"], [role="listbox"], [role="combobox"][aria-expanded="true"]';
+
+function hasBlockingOverlay(target: EventTarget | null): boolean {
+  if (document.querySelector(BLOCKING_OVERLAY_SELECTOR)) return true;
+  if (
+    target instanceof Element &&
+    target.closest('[data-inline-editing="true"], [aria-label="App tour"]')
+  ) {
+    return true;
+  }
+  return false;
+}
+
 /** The animated form that replaces the inspector content in edit mode. */
 function EditorForm({
   onSubmit,
   onPaste,
+  onEscape,
   inert,
   children,
 }: {
   onSubmit: (e: FormEvent<HTMLFormElement>) => void;
   onPaste?: (e: ClipboardEvent<HTMLFormElement>) => void;
+  onEscape?: () => void;
   inert?: boolean;
   children: ReactNode;
 }) {
+  const hasEscape = Boolean(onEscape);
+  const onEscapeRef = useRef(onEscape);
+  onEscapeRef.current = onEscape;
+
+  useEffect(() => {
+    if (!hasEscape) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (
+        !shouldExitEditModeOnEscape(e, {
+          disabled: Boolean(inert),
+          hasBlockingOverlay: hasBlockingOverlay(e.target),
+        })
+      ) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      onEscapeRef.current?.();
+    }
+    // Listen on document (after React's root bubble handlers, before Graph's window handlers)
+    // so inner popovers/comboboxes/link bars consume Escape first, while canvas Escape listeners
+    // do not also run on the same keypress.
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [hasEscape, inert]);
+
   return (
     <motion.form
       noValidate
@@ -199,6 +242,7 @@ function MarkdownField({
   label,
   value,
   onChange,
+  onCancel,
   placeholder,
   rows = 4,
   extra,
@@ -207,6 +251,7 @@ function MarkdownField({
   label: string;
   value: string;
   onChange: (value: string) => void;
+  onCancel?: () => void;
   placeholder: string;
   rows?: number;
   extra?: ReactNode;
@@ -266,6 +311,7 @@ function MarkdownField({
             <RichMarkdownEditor
               value={value}
               onChange={onChange}
+              onCancel={onCancel}
               placeholder={placeholder}
               rows={rows}
               ariaLabelledBy={labelId}
@@ -1013,6 +1059,11 @@ export function NodeEditorForm({
         value={definition}
         tourTarget
         onChange={setDefinition}
+        onCancel={() => {
+          if (!(isAutoSave ? deleting : busy || saving) && !hasBlockingOverlay(null)) {
+            void handleClose();
+          }
+        }}
         placeholder="Optional — supports Markdown…"
       />
 
@@ -1092,6 +1143,7 @@ export function NodeEditorForm({
     <EditorForm
       onSubmit={handleSubmit}
       onPaste={attachmentsDraft.handlePaste}
+      onEscape={() => void handleClose()}
       inert={isAutoSave ? deleting : busy || saving}
     >
       <FormHeader
@@ -1321,7 +1373,12 @@ export function RelationshipEditorForm({
   }
 
   return (
-    <EditorForm onSubmit={handleSubmit} onPaste={attachmentsDraft.handlePaste}>
+    <EditorForm
+      onSubmit={handleSubmit}
+      onPaste={attachmentsDraft.handlePaste}
+      onEscape={handleCancel}
+      inert={saving}
+    >
       <FormHeader
         heading={relationship ? "Edit relationship" : fixedTo ? "New connection" : "New relationship"}
         onCancel={handleCancel}
@@ -1758,7 +1815,12 @@ export function GroupEditorForm({
   }
 
   return (
-    <EditorForm onSubmit={handleSubmit} onPaste={attachmentsDraft.handlePaste} inert={deleting}>
+    <EditorForm
+      onSubmit={handleSubmit}
+      onPaste={attachmentsDraft.handlePaste}
+      onEscape={() => void handleClose()}
+      inert={deleting}
+    >
       <FormHeader heading={"Edit node"} cancelLabel="Close" onCancel={() => void handleClose()} />
       <NodeType
         meaning={meaning}
@@ -1787,6 +1849,11 @@ export function GroupEditorForm({
         value={definition}
         tourTarget
         onChange={setDefinition}
+        onCancel={() => {
+          if (!deleting && !hasBlockingOverlay(null)) {
+            void handleClose();
+          }
+        }}
         placeholder="Describe what this group represents — supports Markdown…"
       />
 
@@ -1933,7 +2000,7 @@ export function AddQaNoteForm({
   }
 
   return (
-    <EditorForm onSubmit={handleSubmit}>
+    <EditorForm onSubmit={handleSubmit} onEscape={onCancel} inert={saving}>
       <FormHeader heading={<>Q&amp;A or note · {entityName}</>} onCancel={onCancel} />
 
       <Segmented

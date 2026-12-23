@@ -3520,7 +3520,7 @@ export default function Graph({
             className={cn(
               "absolute block touch-none select-none",
               gesture.box ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing",
-              spaceHeld && "[&_*]:cursor-[inherit]!",
+              (spaceHeld || gesture.box) && "[&_*]:cursor-[inherit]!",
             )}
             style={{
               fontFamily: mapFonts[mapFont].family,

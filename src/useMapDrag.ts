@@ -4,7 +4,7 @@ import type { GraphModel } from "./engine/graphModel";
 import { dropTarget, itemsInBox, members, moveEntity, parentOf, willDissolveGroups } from "./engine/spatial";
 import { snapGroupDrag, type AlignmentGuide } from "./engine/snap";
 
-/** How long to hold still on empty space before a drag draws a selection box instead of moving the map. */
+/** How long to hold still on empty space, or inside a group, before a drag draws a selection box instead of moving something. */
 export const HOLD_MS = 300;
 
 type Camera = Point & { k: number };
@@ -13,7 +13,7 @@ type Gesture = {
   start: Point;
   cam: Camera;
   moved: boolean;
-  /** Runs until a press on empty space has been held long enough to draw a selection box. */
+  /** Runs until a press on empty space or inside a group has been held long enough to draw a selection box. */
   hold?: ReturnType<typeof setTimeout>;
   /** Where on the map the selection box starts, once the press has been held. */
   corner?: Point;
@@ -66,7 +66,7 @@ export function useMapDrag(
   onConvert: (conversion: DragConversion) => void,
   { selection, boxModel, onCover, onSelect, spaceHeld }: {
     selection: string[];
-    /** The map as drawn, when a mouse drag from empty space may select items on it. */
+    /** The map as drawn, when a mouse drag from empty space or inside a group may select items on it. */
     boxModel: GraphModel | null;
     /** Called while the box is drawn, only when what it covers changes. */
     onCover: (ids: string[]) => void;
@@ -132,8 +132,10 @@ export function useMapDrag(
     // Grabbing something inside a selected group grabs that group, along with the rest of the selection.
     const grabbed = id ? selection.find(item => members(model, item).has(id)) : undefined;
     const ids = grabbed ? selection : id ? [id] : [];
+    // A group's title always drags the group, as do Shift and Alt.
+    const inGroup = !e.shiftKey && !e.altKey && (e.target as Element).matches("[data-cluster]:not([data-entity-title])");
     // Touch has no Space key, so one finger keeps panning.
-    const boxing = !panning && !!boxModel && e.pointerType !== "touch" && e.target === e.currentTarget;
+    const boxing = !panning && !!boxModel && e.pointerType !== "touch" && (e.target === e.currentTarget || inGroup);
     const d: Gesture = drag.current = {
       // With Space held, even a press without movement must not count as a click.
       pointer: e.pointerId, start: { x: e.clientX, y: e.clientY }, cam: camera.current, moved: panning,
@@ -167,7 +169,7 @@ export function useMapDrag(
     const x = e.clientX - d.start.x, y = e.clientY - d.start.y;
     if (!d.moved && Math.hypot(x, y) <= 4) return;
     d.moved = true;
-    // Moving before the hold is over makes this a drag of the map until release.
+    // Moving before the hold is over makes this a drag of the map or the group until release.
     clearTimeout(d.hold);
     d.hold = undefined;
     if (d.corner) {

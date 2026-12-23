@@ -112,23 +112,32 @@ test("dropping several items onto a node or group puts them all in it without ov
 });
 
 /** Runs the real gesture code with stand-in pointer events and a clock the test controls. */
-function gestures() {
+function gestures({ on = "", title = false, enabled = true, selection = [] as string[], keys = {} } = {}) {
   const log: string[] = [];
   let map!: ReturnType<typeof useMapDrag>;
   function Probe() {
-    map = useMapDrag(model, bundle, true, { current: { x: 0, y: 0, k: 1 } }, 1, cam => log.push(`pan ${cam.x},${cam.y}`),
-      async () => {}, () => {}, {
-        selection: [], boxModel: model, spaceHeld: false,
+    map = useMapDrag(model, bundle, enabled, { current: { x: 0, y: 0, k: 1 } }, 1, cam => log.push(`pan ${cam.x},${cam.y}`),
+      async next => {
+        const after = buildGraphModel(next);
+        log.push("move " + model.concepts.filter(c => after.boundsById.get(c.id)!.center.y !== model.boundsById.get(c.id)!.center.y)
+          .map(c => c.id).join());
+      }, () => {}, {
+        selection, boxModel: model, spaceHeld: false,
         onCover: ids => log.push("cover " + ids.join()), onSelect: ids => log.push("select " + ids.join()),
       });
     return null;
   }
   renderToString(createElement(Probe));
   const svg = {
-    parentElement: { getBoundingClientRect: () => ({ left: 0, top: 0 }) }, setPointerCapture() {}, closest: () => null,
+    parentElement: { getBoundingClientRect: () => ({ left: 0, top: 0 }) }, setPointerCapture() {}, closest: () => null, matches: () => false,
+  };
+  // What the press lands on: a group's box, its title, or the bare map.
+  const target = !on ? svg : {
+    closest: () => ({ getAttribute: (name: string) => name === "data-cluster" ? on : null }),
+    matches: () => !title,
   };
   const at = (p: Point) => ({
-    pointerId: 1, pointerType: "mouse", button: 0, isPrimary: true, clientX: p.x, clientY: p.y, target: svg, currentTarget: svg,
+    pointerId: 1, pointerType: "mouse", button: 0, isPrimary: true, clientX: p.x, clientY: p.y, target, currentTarget: svg, ...keys,
   }) as unknown as Parameters<typeof map.start>[0];
   return {
     log, press: (p: Point) => map.start(at(p)), move: (p: Point) => map.update(at(p)),
@@ -190,4 +199,58 @@ test("the box reports what it covers only when that changes, and selects exactly
   cancelled.cancel(topEnd);
   assert.equal(cancelled.release(topEnd), false);
   assert.deepEqual(cancelled.log, ["cover top", "cover "]);
+});
+
+test("holding inside a group draws a box that selects its items without moving the group", t => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => mock.timers.reset());
+
+  // From a top-level group, a nested group, and one that is already part of a selection; editable or not.
+  for (const [on, items] of [["top", ["inner", "c"]], ["inner", ["a", "b"]]] as const)
+    for (const options of [{}, { selection: [on, "d"] }, { enabled: false }]) {
+      const held = gestures({ on, ...options }), [p, q] = around(...items);
+      held.press(p);
+      mock.timers.tick(HOLD_MS);
+      held.move(q);
+      assert.equal(held.release(q), false);
+      assert.deepEqual(held.log, ["cover " + items.join(), "select " + items.join()]);
+    }
+
+  const cancelled = gestures({ on: "inner" }), [p, q] = around("a", "b");
+  cancelled.press(p);
+  mock.timers.tick(HOLD_MS);
+  cancelled.move(q);
+  cancelled.cancel(q);
+  cancelled.move({ x: q.x, y: q.y + 50 });
+  cancelled.release(q);
+  assert.deepEqual(cancelled.log, ["cover a,b", "cover "]);
+
+  const click = gestures({ on: "inner" });
+  click.press(p);
+  mock.timers.tick(HOLD_MS);
+  assert.equal(click.release(p), true);
+  assert.deepEqual(click.log, []);
+});
+
+test("a quick drag, the title, Shift and Alt still move the group", t => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => mock.timers.reset());
+  const p = { x: 0, y: -60 }, q = { x: 0, y: 640 };
+  for (const [wait, options, log] of [
+    [HOLD_MS - 1, { on: "top" }, ["move a,b,c"]],
+    [HOLD_MS - 1, { on: "top", selection: ["top", "d"] }, ["move a,b,c,d"]],
+    [HOLD_MS - 1, { on: "top", enabled: false }, ["pan 0,10", "pan 0,700", "pan 0,700"]],
+    [HOLD_MS, { on: "top", title: true }, ["move a,b,c"]],
+    [HOLD_MS, { on: "top", keys: { shiftKey: true } }, ["move a,b,c"]],
+    [HOLD_MS, { on: "top", keys: { altKey: true } }, ["move a,b,c"]],
+  ] as const) {
+    const drag = gestures({ ...options, selection: "selection" in options ? [...options.selection] : [] });
+    drag.press(p);
+    mock.timers.tick(wait);
+    drag.move({ x: 0, y: p.y + 10 });
+    mock.timers.tick(HOLD_MS * 2);
+    drag.move(q);
+    drag.release(q);
+    assert.deepEqual(drag.log, log);
+  }
 });

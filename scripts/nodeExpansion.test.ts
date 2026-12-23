@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  canStartInlineEdit,
   expandButtonPosition,
   hasInlineDescription,
+  promoteExpandedNode,
   pruneExpandedNodes,
   shouldTriggerExpandDescription,
   toggleExpandedNode,
 } from "../src/engine/nodeExpansion";
+import { updateEntityDefinitionInBundle } from "../src/engine/mutations";
+import type { DatasetBundle } from "../src/schema";
 
 test("hasInlineDescription is true only when a non-whitespace definition exists", () => {
   assert.equal(hasInlineDescription(undefined), false);
@@ -91,4 +95,132 @@ test("expandButtonPosition places the badge strictly inside the top-right corner
       `expected inside top-right y for ${shape}, got ${pos.y}`,
     );
   }
+});
+
+test("promoteExpandedNode moves an expanded id to the top layer without duplicating", () => {
+  assert.deepEqual(promoteExpandedNode(["lora", "attention", "rag"], "lora"), [
+    "attention",
+    "rag",
+    "lora",
+  ]);
+  assert.deepEqual(promoteExpandedNode(["lora", "attention"], "attention"), [
+    "lora",
+    "attention",
+  ]);
+  assert.deepEqual(promoteExpandedNode(["lora"], "missing"), ["lora"]);
+});
+
+test("canStartInlineEdit requires editable map, non-editing state, and non-link target", () => {
+  assert.equal(
+    canStartInlineEdit({ canEdit: true, isEditing: false, isLinkTarget: false }),
+    true,
+  );
+  assert.equal(
+    canStartInlineEdit({ canEdit: false, isEditing: false, isLinkTarget: false }),
+    false,
+  );
+  assert.equal(
+    canStartInlineEdit({ canEdit: true, isEditing: true, isLinkTarget: false }),
+    false,
+  );
+  assert.equal(
+    canStartInlineEdit({ canEdit: true, isEditing: false, isLinkTarget: true }),
+    false,
+  );
+});
+
+test("updateEntityDefinitionInBundle updates concept, group, and subgroup definitions while preserving other fields", () => {
+  const bundle: DatasetBundle = {
+    subject: {
+      slug: "test-map",
+      title: "Test Map",
+      subtitle: "Testing inline edits",
+      groups: [
+        {
+          id: "adaptation",
+          name: "Adaptation",
+          color: "#4a9",
+          definition: "Original group def",
+          aliases: ["Fine-tuning"],
+          visuals: ["kv-cache"],
+          parentTags: ["ml"],
+          subgroups: [
+            {
+              id: "peft",
+              name: "PEFT",
+              definition: "Original subgroup def",
+              sources: [{ label: "Paper", url: "https://example.com/peft" }],
+            },
+          ],
+        },
+      ],
+    },
+    concepts: {
+      concepts: [
+        {
+          id: "lora",
+          name: "LoRA",
+          aliases: ["Low-Rank Adaptation"],
+          groupId: "adaptation",
+          subgroupId: "peft",
+          definition: "Original concept def",
+          studyQuestion: { prompt: "Why LoRA?", answer: "Fewer trainable weights." },
+          qa: [],
+          notes: [],
+          sources: [{ label: "LoRA paper", url: "https://example.com/lora" }],
+          attachments: [{ filename: "diagram.png", label: "Diagram" }],
+          visuals: ["kv-cache"],
+          parentTags: ["ml"],
+        },
+      ],
+    },
+    relationships: { relationships: [] },
+    taxonomy: { categories: [{ id: "ml", parents: [] }] },
+  };
+
+  // Concept update preserves subgroup membership, visuals, attachments, studyQuestion, and sources
+  const updatedConceptBundle = updateEntityDefinitionInBundle(
+    bundle,
+    "lora",
+    "Updated **LoRA** _markdown_.",
+  );
+  const updatedConcept = updatedConceptBundle.concepts.concepts[0]!;
+  assert.equal(updatedConcept.definition, "Updated **LoRA** _markdown_.");
+  assert.equal(updatedConcept.groupId, "adaptation");
+  assert.equal(updatedConcept.subgroupId, "peft");
+  assert.deepEqual(updatedConcept.aliases, ["Low-Rank Adaptation"]);
+  assert.deepEqual(updatedConcept.visuals, ["kv-cache"]);
+  assert.deepEqual(updatedConcept.attachments, [{ filename: "diagram.png", label: "Diagram" }]);
+  assert.deepEqual(updatedConcept.studyQuestion, {
+    prompt: "Why LoRA?",
+    answer: "Fewer trainable weights.",
+  });
+  assert.equal(updatedConcept.sources.length, 1);
+
+  // Top-level group update preserves visuals and subgroups
+  const updatedGroupBundle = updateEntityDefinitionInBundle(
+    updatedConceptBundle,
+    "adaptation",
+    "Updated **group** def.",
+  );
+  const updatedGroup = updatedGroupBundle.subject.groups[0]!;
+  assert.equal(updatedGroup.definition, "Updated **group** def.");
+  assert.deepEqual(updatedGroup.visuals, ["kv-cache"]);
+  assert.deepEqual(updatedGroup.aliases, ["Fine-tuning"]);
+
+  // Nested subgroup update preserves sources
+  const updatedSubgroupBundle = updateEntityDefinitionInBundle(
+    updatedGroupBundle,
+    "peft",
+    "Updated **subgroup** def.",
+  );
+  const updatedSubgroup = updatedSubgroupBundle.subject.groups[0]!.subgroups![0]!;
+  assert.equal(updatedSubgroup.definition, "Updated **subgroup** def.");
+  assert.equal(updatedSubgroup.sources?.length, 1);
+
+  // Unknown entity id returns the bundle unchanged
+  assert.equal(
+    updateEntityDefinitionInBundle(updatedSubgroupBundle, "nonexistent", "ignored"),
+    updatedSubgroupBundle,
+  );
 });

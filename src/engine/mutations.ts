@@ -490,6 +490,48 @@ export function updateGroupInBundle(
   };
 }
 
+/**
+ * Update only the Markdown definition of an existing concept, group, or subgroup,
+ * preserving all other fields, layout, and group membership.
+ */
+export function updateEntityDefinitionInBundle(
+  bundle: DatasetBundle,
+  entityId: string,
+  definition: string,
+): DatasetBundle {
+  const concept = bundle.concepts.concepts.find((c) => c.id === entityId);
+  if (concept) {
+    return updateConceptInBundle(bundle, entityId, {
+      meaning: concept.meaning,
+      name: concept.name,
+      aliases: concept.aliases,
+      groupId: concept.subgroupId ?? concept.groupId ?? "",
+      definition,
+      studyQuestion: concept.studyQuestion,
+      sources: concept.sources,
+      attachments: concept.attachments,
+      parentTags: concept.parentTags,
+    });
+  }
+
+  const groupEntry = groupTree(bundle.subject.groups).get(entityId);
+  if (groupEntry) {
+    const g = groupEntry.group;
+    return updateGroupInBundle(bundle, entityId, {
+      meaning: g.meaning,
+      name: g.name,
+      aliases: g.aliases ?? [],
+      definition,
+      studyQuestion: g.studyQuestion,
+      sources: g.sources ?? [],
+      attachments: g.attachments,
+      parentTags: g.parentTags ?? [],
+    });
+  }
+
+  return bundle;
+}
+
 export type QaNoteAddition =
   | { kind: "qa"; prompt: string; answer: string }
   | { kind: "note"; text: string };

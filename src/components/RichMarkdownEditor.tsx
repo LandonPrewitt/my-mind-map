@@ -47,8 +47,13 @@ export interface RichMarkdownEditorProps {
   placeholder?: string;
   rows?: number;
   disabled?: boolean;
+  ariaLabel?: string;
   ariaLabelledBy?: string;
   tourTarget?: boolean;
+  compact?: boolean;
+  autoFocus?: boolean | "start" | "end";
+  onSubmit?: () => void;
+  onCancel?: () => void;
   className?: string;
 }
 
@@ -106,14 +111,23 @@ export function RichMarkdownEditor({
   placeholder = "",
   rows = 4,
   disabled = false,
+  ariaLabel,
   ariaLabelledBy,
   tourTarget = false,
+  compact = false,
+  autoFocus = false,
+  onSubmit,
+  onCancel,
   className,
 }: RichMarkdownEditorProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<Editor | null>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const onSubmitRef = useRef(onSubmit);
+  onSubmitRef.current = onSubmit;
+  const onCancelRef = useRef(onCancel);
+  onCancelRef.current = onCancel;
 
   const lastEmittedRef = useRef<string>(value);
   const [, setTick] = useState(0);
@@ -210,13 +224,15 @@ export function RichMarkdownEditor({
       const dom = editor.view.dom;
       dom.dataset.empty = String(!serialized.trim());
       dom.dataset.placeholder = placeholder;
+      if (ariaLabel) dom.setAttribute("aria-label", ariaLabel);
+      else dom.removeAttribute("aria-label");
       if (ariaLabelledBy) dom.setAttribute("aria-labelledby", ariaLabelledBy);
       else dom.removeAttribute("aria-labelledby");
       dom.setAttribute("aria-multiline", "true");
       dom.setAttribute("role", "textbox");
       dom.setAttribute("aria-disabled", String(disabled));
     },
-    [placeholder, ariaLabelledBy, disabled],
+    [placeholder, ariaLabel, ariaLabelledBy, disabled],
   );
 
   // Mount TipTap editor once per component instance.
@@ -236,6 +252,29 @@ export function RichMarkdownEditor({
           class: "rich-markdown-prose",
         },
         handleKeyDown: (_view, event) => {
+          if (
+            event.key === "Escape" &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.shiftKey &&
+            onCancelRef.current
+          ) {
+            event.preventDefault();
+            onCancelRef.current();
+            return true;
+          }
+          if (
+            (event.metaKey || event.ctrlKey) &&
+            !event.altKey &&
+            !event.shiftKey &&
+            event.key === "Enter" &&
+            onSubmitRef.current
+          ) {
+            event.preventDefault();
+            onSubmitRef.current();
+            return true;
+          }
           if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k") {
             event.preventDefault();
             openLinkEditorRef.current();
@@ -269,7 +308,17 @@ export function RichMarkdownEditor({
     syncDomAttributes(editor, initialValue);
     setTick((t) => t + 1);
 
+    let focusRaf = 0;
+    if (autoFocus && !disabled) {
+      focusRaf = requestAnimationFrame(() => {
+        if (!editor.isDestroyed) {
+          editor.commands.focus(autoFocus === true ? "end" : autoFocus);
+        }
+      });
+    }
+
     return () => {
+      if (focusRaf) cancelAnimationFrame(focusRaf);
       editor.destroy();
       editorRef.current = null;
     };
@@ -472,7 +521,7 @@ export function RichMarkdownEditor({
   };
 
   const editor = editorRef.current;
-  const minHeightPx = Math.max(88, rows * 24 + 16);
+  const minHeightPx = compact ? Math.max(68, rows * 20 + 12) : Math.max(88, rows * 24 + 16);
 
   // Pick a valid roving tabIndex target among currently enabled items.
   const allItems = toolbarGroups.flat();
@@ -508,7 +557,10 @@ export function RichMarkdownEditor({
         role="toolbar"
         aria-label="Formatting"
         onKeyDown={handleToolbarKeyDown}
-        className="flex items-center gap-0.5 overflow-x-auto border-b border-line/70 bg-surface/55 px-1.5 py-1 [scrollbar-width:none]"
+        className={cn(
+          "flex items-center overflow-x-auto border-b border-line/70 bg-surface/55 [scrollbar-width:none]",
+          compact ? "gap-px px-1 py-0.5" : "gap-0.5 px-1.5 py-1",
+        )}
       >
         {toolbarGroups.map((group, groupIndex) => (
           <Fragment key={groupIndex}>
@@ -516,7 +568,7 @@ export function RichMarkdownEditor({
               <span
                 role="separator"
                 aria-orientation="vertical"
-                className="mx-0.5 h-4 w-px shrink-0 bg-line/80"
+                className={cn("mx-0.5 w-px shrink-0 bg-line/80", compact ? "h-3.5" : "h-4")}
               />
             )}
             {group.map((item) => {
@@ -535,9 +587,9 @@ export function RichMarkdownEditor({
                   pressed={active}
                   disabled={!enabled}
                   tabIndex={item.id === activeTabStopId ? 0 : -1}
-                  iconSize={14}
+                  iconSize={compact ? 13 : 14}
                   className={cn(
-                    "size-7 rounded-md",
+                    compact ? "size-6 rounded" : "size-7 rounded-md",
                     active && "bg-accent/18 text-accent ring-1 ring-accent/35 ring-inset",
                   )}
                   onMouseDown={(e) => {
@@ -709,7 +761,10 @@ export function RichMarkdownEditor({
       <div
         ref={mountRef}
         style={{ minHeight: `${minHeightPx}px` }}
-        className="max-h-[42vh] overflow-y-auto px-3 py-2.5"
+        className={cn(
+          "overflow-y-auto",
+          compact ? "max-h-[200px] px-2.5 py-2" : "max-h-[42vh] px-3 py-2.5",
+        )}
         onClick={(e) => {
           // Clicking empty space below short text focuses the editor at the end.
           if (e.target === mountRef.current && editorRef.current && !disabled) {

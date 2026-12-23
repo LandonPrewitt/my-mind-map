@@ -1,11 +1,29 @@
-import { memo, type CSSProperties, type SyntheticEvent } from "react";
-import { motion } from "motion/react";
+import {
+  memo,
+  useCallback,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type SyntheticEvent,
+} from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { Markdown } from "./components/Markdown";
-import { expandButtonPosition } from "./engine/nodeExpansion";
+import { RichMarkdownEditor } from "./components/RichMarkdownEditor";
+import { CheckIcon } from "./components/icons/check";
+import { XIcon } from "./components/icons/x";
+import { IconButton } from "./components/ui/IconButton";
+import { canStartInlineEdit, expandButtonPosition } from "./engine/nodeExpansion";
 import { cn } from "./lib/cn";
 import { contrast } from "./NodeFace";
 import type { Point } from "./schema";
 import type { NodeStyle } from "./schema/appearance";
+
+const isMac =
+  typeof navigator !== "undefined" &&
+  /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+
+const saveShortcutTooltip = isMac ? "Save (⌘↵)" : "Save (Ctrl+Enter)";
 
 const stopCanvasEvent = (e: SyntheticEvent) => {
   e.stopPropagation();
@@ -110,6 +128,9 @@ export const InlineDescriptionCard = memo(function InlineDescriptionCard({
   definition,
   color,
   position,
+  canEdit = false,
+  onEditStart,
+  onSaveDefinition,
   onHoverStart,
 }: {
   id: string;
@@ -117,23 +138,101 @@ export const InlineDescriptionCard = memo(function InlineDescriptionCard({
   definition: string;
   color: string;
   position: Point;
+  canEdit?: boolean;
+  onEditStart?: (id: string) => void;
+  onSaveDefinition?: (
+    id: string,
+    definition: string,
+  ) => Promise<{ ok: boolean; errors?: string[] }>;
   onHoverStart?: () => void;
 }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(definition);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const startEdit = useCallback(
+    (e: ReactMouseEvent<HTMLDivElement>) => {
+      const isLinkTarget = e.target instanceof Element && !!e.target.closest("a");
+      if (
+        !canStartInlineEdit({
+          canEdit: Boolean(canEdit && onSaveDefinition),
+          isEditing: editing,
+          isLinkTarget,
+        })
+      ) {
+        return;
+      }
+      window.getSelection()?.removeAllRanges();
+      setDraft(definition);
+      setError("");
+      setEditing(true);
+      onEditStart?.(id);
+    },
+    [canEdit, onSaveDefinition, editing, definition, onEditStart, id],
+  );
+
+  const handleCancel = useCallback(() => {
+    if (saving) return;
+    setEditing(false);
+    setError("");
+  }, [saving]);
+
+  const handleSave = useCallback(async () => {
+    if (saving || !onSaveDefinition) return;
+    if (draft.trim() === definition.trim()) {
+      setEditing(false);
+      setError("");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    const res = await onSaveDefinition(id, draft);
+    setSaving(false);
+    if (res.ok) {
+      setEditing(false);
+    } else {
+      setError(res.errors?.join(" ") || "Could not save description.");
+    }
+  }, [saving, onSaveDefinition, draft, definition, id]);
+
+  const handleKeyDown = useCallback(
+    (e: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (!editing) return;
+      e.stopPropagation();
+      if (e.key === "Escape" && !e.defaultPrevented) {
+        e.preventDefault();
+        handleCancel();
+      } else if (
+        (e.metaKey || e.ctrlKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key === "Enter" &&
+        !e.defaultPrevented
+      ) {
+        e.preventDefault();
+        void handleSave();
+      }
+    },
+    [editing, handleCancel, handleSave],
+  );
+
   return (
     <g style={{ transform: `translate(${position.x}px, ${position.y}px)` }}>
       <foreignObject
-        x={-150}
+        x={-196}
         y={38}
-        width={300}
-        height={320}
+        width={392}
+        height={440}
         style={{ overflow: "visible", pointerEvents: "none" }}
       >
         <motion.div
           role="region"
           aria-label={`${name} description`}
           data-node-description={id}
-          initial={{ opacity: 0, y: -6, scale: 0.96 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
+          data-inline-editing={editing ? "true" : undefined}
+          initial={{ opacity: 0, y: -6, scale: 0.96, width: 300 }}
+          animate={{ opacity: 1, y: 0, scale: 1, width: editing ? 380 : 300 }}
           exit={{ opacity: 0, y: -4, scale: 0.97, transition: { duration: 0.14 } }}
           transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
           style={{ "--group-color": color, transformOrigin: "top center" } as CSSProperties}
@@ -142,20 +241,100 @@ export const InlineDescriptionCard = memo(function InlineDescriptionCard({
             onHoverStart?.();
           }}
           onPointerDown={stopCanvasEvent}
-          onMouseDown={stopCanvasEvent}
+          onPointerMove={stopCanvasEvent}
           onPointerUp={stopCanvasEvent}
-          onDoubleClick={stopCanvasEvent}
+          onPointerCancel={stopCanvasEvent}
+          onMouseDown={stopCanvasEvent}
           onClick={stopCanvasEvent}
+          onWheel={stopCanvasEvent}
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            startEdit(e);
+          }}
+          onKeyDown={handleKeyDown}
           className={cn(
-            "pointer-events-auto max-h-[260px] cursor-auto overflow-y-auto select-text",
-            "rounded-card border border-line border-t-2 border-t-group bg-surface px-3.5 py-2.5",
+            "pointer-events-auto mx-auto cursor-auto select-text",
+            "rounded-card border border-line border-t-2 border-t-group bg-surface",
             "font-sans text-[13px] leading-[1.55] text-ink shadow-popover",
+            editing ? "p-2" : "max-h-[260px] overflow-y-auto px-3.5 py-2.5",
           )}
         >
-          <Markdown
-            source={definition}
-            className="space-y-2 text-[13px] leading-[1.55]"
-          />
+          <AnimatePresence mode="wait" initial={false}>
+            {editing ? (
+              <motion.div
+                key="edit"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+              >
+                <RichMarkdownEditor
+                  value={draft}
+                  onChange={setDraft}
+                  placeholder="Write a concise definition…"
+                  rows={3}
+                  disabled={saving}
+                  ariaLabel={`${name} description`}
+                  compact
+                  autoFocus="end"
+                  onSubmit={() => void handleSave()}
+                  onCancel={handleCancel}
+                />
+                <div className="mt-1.5 flex items-center justify-between gap-2">
+                  {error ? (
+                    <span role="alert" className="min-w-0 truncate text-[11px] text-danger-soft">
+                      {error}
+                    </span>
+                  ) : (
+                    <span />
+                  )}
+                  <div className="flex items-center gap-1">
+                    <IconButton
+                      icon={XIcon}
+                      label="Cancel"
+                      tooltip="Cancel (Esc)"
+                      variant="ghost"
+                      size="sm"
+                      iconSize={14}
+                      disabled={saving}
+                      onMouseDown={stopCanvasEvent}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleCancel();
+                      }}
+                    />
+                    <IconButton
+                      icon={CheckIcon}
+                      label="Save description"
+                      tooltip={saveShortcutTooltip}
+                      variant="solid"
+                      size="sm"
+                      iconSize={14}
+                      disabled={saving}
+                      onMouseDown={stopCanvasEvent}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleSave();
+                      }}
+                    />
+                  </div>
+                </div>
+              </motion.div>
+            ) : (
+              <motion.div
+                key="view"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+              >
+                <Markdown
+                  source={definition}
+                  className="space-y-2 text-[13px] leading-[1.55]"
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
         </motion.div>
       </foreignObject>
     </g>

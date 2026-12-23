@@ -23,6 +23,22 @@ export function toggleExpandedNode(expandedIds: readonly string[], id: string): 
   return [...expandedIds, id];
 }
 
+/** Move an already-expanded node id to the end of the list so it layers above sibling cards. */
+export function promoteExpandedNode(expandedIds: readonly string[], id: string): string[] {
+  const index = expandedIds.indexOf(id);
+  if (index < 0 || index === expandedIds.length - 1) return [...expandedIds];
+  return [...expandedIds.slice(0, index), ...expandedIds.slice(index + 1), id];
+}
+
+/** Whether a double-click inside an inline description card should enter in-place edit mode. */
+export function canStartInlineEdit(state: {
+  canEdit: boolean;
+  isEditing: boolean;
+  isLinkTarget: boolean;
+}): boolean {
+  return state.canEdit && !state.isEditing && !state.isLinkTarget;
+}
+
 /** Drop ids that no longer exist or no longer have a description; preserve reference when unchanged. */
 export function pruneExpandedNodes(
   expandedIds: readonly string[],

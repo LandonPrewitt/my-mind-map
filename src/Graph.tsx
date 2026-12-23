@@ -20,6 +20,7 @@ import {
 } from "./engine/panelState";
 import {
   hasInlineDescription,
+  promoteExpandedNode,
   pruneExpandedNodes,
   shouldTriggerExpandDescription,
   toggleExpandedNode,
@@ -70,6 +71,7 @@ import {
   deleteRelationshipFromBundle,
   removeQaOrNoteFromBundle,
   updateConceptInBundle,
+  updateEntityDefinitionInBundle,
   updateGroupInBundle,
   updateRelationshipInBundle,
 } from "./engine/mutations";
@@ -158,7 +160,7 @@ const prefersReducedMotion = () =>
 
 function isEditableEventTarget(target: EventTarget | null): boolean {
   return target instanceof Element && (
-    !!target.closest('input,textarea,select,form,[role="textbox"],[role="dialog"],[role="alertdialog"],[role="combobox"][aria-expanded="true"],[role="listbox"]') ||
+    !!target.closest('input,textarea,select,form,[role="textbox"],[role="dialog"],[role="alertdialog"],[role="combobox"][aria-expanded="true"],[role="listbox"],[data-inline-editing="true"]') ||
     (target instanceof HTMLElement && target.isContentEditable)
   );
 }
@@ -426,6 +428,9 @@ export default function Graph({
   const expandedNodeSet = useMemo(() => new Set(expandedNodes), [expandedNodes]);
   const toggleNodeDescription = useCallback((id: string) => {
     setExpandedNodes((prev) => toggleExpandedNode(prev, id));
+  }, []);
+  const promoteNodeDescription = useCallback((id: string) => {
+    setExpandedNodes((prev) => promoteExpandedNode(prev, id));
   }, []);
   const clearHover = useCallback(() => peek(""), []);
 
@@ -869,6 +874,7 @@ export default function Graph({
         gesture.drag.current ||
         document.querySelector('[aria-modal="true"], [role="dialog"], [role="listbox"], [role="combobox"][aria-expanded="true"]')
       ) return;
+      if (e.target instanceof Element && e.target.closest('[data-inline-editing="true"]')) return;
       if (e.target instanceof Element && e.target.closest('[role="combobox"]') && query) return;
       e.preventDefault();
       if (second) clearPair();
@@ -1520,6 +1526,7 @@ export default function Graph({
       if (e.target instanceof Element) {
         if (e.target.closest("input, select, button")) return;
         const card = e.target.closest("[data-node-description]");
+        if (card?.getAttribute("data-inline-editing") === "true") return;
         if (card && card.scrollHeight > card.clientHeight + 1) return;
       }
       e.preventDefault();
@@ -3529,8 +3536,8 @@ export default function Graph({
                     const x = cam.x + p.x * cam.k;
                     const y = cam.y + p.y * cam.k;
                     const outsideBy = Math.max(
-                      Math.max(-x, x - size.w) - 160 * cam.k,
-                      Math.max(-y - 320 * cam.k, y - size.h) - 40 * cam.k,
+                      Math.max(-x, x - size.w) - 200 * cam.k,
+                      Math.max(-y - 380 * cam.k, y - size.h) - 40 * cam.k,
                     );
                     if (surface && outsideBy > overscan) return null;
                     return (
@@ -3541,6 +3548,14 @@ export default function Graph({
                         definition={entity.definition!}
                         color={entity.color}
                         position={p}
+                        canEdit={canModifyMap}
+                        onEditStart={promoteNodeDescription}
+                        onSaveDefinition={async (entityId, nextDefinition) => {
+                          const nextBundle = updateEntityDefinitionInBundle(bundle, entityId, nextDefinition);
+                          const res = await onSaveBundle(nextBundle);
+                          if (res.ok && model.conceptById.has(entityId)) onNodeSaved();
+                          return res;
+                        }}
                         onHoverStart={clearHover}
                       />
                     );

@@ -1,7 +1,7 @@
 import { useRef, useState, type PointerEvent } from "react";
 import type { DatasetBundle, Point } from "./schema";
 import type { GraphModel } from "./engine/graphModel";
-import { dropTarget, members, moveEntity } from "./engine/spatial";
+import { dropTarget, members, moveEntity, willDissolveGroup } from "./engine/spatial";
 import { snapGroupDrag, type AlignmentGuide } from "./engine/snap";
 
 type Camera = Point & { k: number };
@@ -13,7 +13,15 @@ type Gesture = {
   id?: string;
   moving: Set<string>;
 };
-type Preview = { moving: Set<string>; delta: Point; target: string; guides: AlignmentGuide[] };
+export type DragConversion = { grouped?: string; dissolved?: string };
+type Preview = {
+  moving: Set<string>;
+  delta: Point;
+  target: string;
+  targetIsConcept: boolean;
+  dissolving: string;
+  guides: AlignmentGuide[];
+};
 type Event = PointerEvent<SVGSVGElement>;
 
 export function zoomAt(cam: Camera, factor: number, from: Point, to: Point, fitScale: number): Camera {
@@ -37,6 +45,7 @@ export function useMapDrag(
   model: GraphModel, bundle: DatasetBundle, enabled: boolean,
   camera: { current: Camera }, fitScale: number, pan: (cam: Camera) => void,
   save: (bundle: DatasetBundle) => Promise<unknown>,
+  onConvert?: (conversion: DragConversion) => void,
 ) {
   const drag = useRef<Gesture | null>(null);
   const touches = useRef(new Map<number, Point>());
@@ -93,10 +102,12 @@ export function useMapDrag(
     };
     const rawDelta = { x: x / cam.k, y: y / cam.k };
     const target = e.shiftKey ? "" : dropTarget(model, d.moving, pointer);
+    const targetIsConcept = !!target && model.conceptById.has(target);
+    const dissolving = willDissolveGroup(model, d.id, target);
     const { delta, guides } = e.altKey
       ? { delta: rawDelta, guides: [] }
       : snapGroupDrag(model, d.id, d.moving, target, rawDelta, cam.k);
-    const next = { delta, target, moving: d.moving, guides };
+    const next = { delta, target, targetIsConcept, dissolving, moving: d.moving, guides };
     show(next);
     return next;
   }
@@ -123,6 +134,12 @@ export function useMapDrag(
     const result = update(e);
     drag.current = null;
     if (result && d.id && enabled) {
+      if (result.targetIsConcept || result.dissolving) {
+        onConvert?.({
+          grouped: result.targetIsConcept ? result.target : undefined,
+          dissolved: result.dissolving || undefined,
+        });
+      }
       void save(moveEntity(bundle, model, d.id, result.target, result.delta))
         .finally(() => show(null));
     } else show(null);

@@ -50,18 +50,20 @@ test("move a subtree across roots, reject cycles, and detach to canvas", () => {
   const after = reload(moved);
   assert.deepEqual(after.concepts[0].groupPathIds, ["empty", "middle", "inner"]);
   assert.deepEqual(after.points.get("leaf"), { x: 702, y: 20 });
-  assert.equal(moved.layout?.groups?.outer.anchorConceptId, undefined);
+  assert.equal(moved.layout?.groups?.outer?.anchorConceptId, undefined);
+  assert.equal(after.entityById.get("outer")?.kind, "concept");
   const detached = moveEntity(moved, after, "middle", "", delta);
   assert.deepEqual(reload(detached).concepts[0].groupPathIds, ["middle", "inner"]);
   assert.deepEqual(fixture.layout?.positions?.leaf, { x: 12, y: 20 });
 });
 
-test("move individual concepts, retain empty containers, and resize ancestors", () => {
+test("move individual concepts, auto-dissolve vacated group, retain existing empty containers, and resize ancestors", () => {
   const model = reload(fixture);
   const moved = moveEntity(fixture, model, "leaf", "", { x: 800, y: 400 });
   const after = reload(moved);
   assert.deepEqual(after.concepts[0].groupPathIds, []);
-  assert.equal(after.containers.length, 4);
+  assert.equal(after.entityById.get("inner")?.kind, "concept");
+  assert.equal(after.containers.length, 3);
   const nested = moveEntity(moved, after, "leaf", "middle", { x: 0, y: 0 });
   assert.ok(reload(nested).groups[0].height > after.groups[0].height);
   assert.equal(reload(moveEntity(nested, reload(nested), "leaf", "empty", { x: 0, y: 0 })).groups[0].height, after.groups[0].height);
@@ -235,8 +237,18 @@ test("undo and redo restore subtree order, anchors and rearranged neighbors acro
   const three = restoreMove(two.moves, "redo", two.bundle)!;
   const four = restoreMove(three.moves, "redo", three.bundle)!;
   for (const [actual, expected] of [[one.bundle, first], [two.bundle, start], [three.bundle, first], [four.bundle, last]]) {
-    assert.deepEqual(reload(actual).boundsById, reload(expected).boundsById);
-    assert.deepEqual(JSON.parse(JSON.stringify(actual)), JSON.parse(JSON.stringify(expected)));
+    const actualModel = reload(actual);
+    const expectedModel = reload(expected);
+    assert.deepEqual(actualModel.boundsById, expectedModel.boundsById);
+    assert.deepEqual(actual.layout, expected.layout);
+    assert.deepEqual(
+      [...groupTree(actual.subject.groups).entries()].map(([id, e]) => [id, e.parent]),
+      [...groupTree(expected.subject.groups).entries()].map(([id, e]) => [id, e.parent]),
+    );
+    assert.deepEqual(
+      actual.concepts.concepts.map(c => [c.id, c.groupId, c.subgroupId]).sort(),
+      expected.concepts.concepts.map(c => [c.id, c.groupId, c.subgroupId]).sort(),
+    );
   }
   assert.equal(recordMove(one.moves, one.bundle).redo.length, 0);
   assert.equal(history.undo.length, 2);

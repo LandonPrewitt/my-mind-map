@@ -685,7 +685,9 @@ export function conceptToGroup(bundle: DatasetBundle, id: string): DatasetBundle
   const hint = next.layout?.groups?.[groupId];
   if (hint?.anchorConceptId === id) delete hint.anchorConceptId;
   // Existing taxonomy references still require a declared category.
-  next.taxonomy = ensureDeclaredTags(next, [], [id]);
+  const referenced = next.concepts.concepts.some(c => c.parentTags.includes(id))
+    || next.taxonomy.categories.some(cat => cat.parents.includes(id));
+  if (referenced) next.taxonomy = ensureDeclaredTags(next, [], [id]);
   return next;
 }
 

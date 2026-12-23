@@ -35,7 +35,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { cameraTransform, overscan, useCamera } from "./useCamera";
-import { useMapDrag, zoomAt } from "./useMapDrag";
+import { useMapDrag, zoomAt, type DragConversion } from "./useMapDrag";
 import { useTween } from "./useTween";
 import { packOffsets, shiftModel } from "./engine/packGroups";
 import { litContainers, pin, place, placeNewNode, settleEdit } from "./engine/spatial";
@@ -624,9 +624,18 @@ export default function Graph({
     if (history.current) history.current.cam = next;
     track(next, sizeRef.current);
   }
+  const morphTimer = useRef(0);
+  const [morph, setMorph] = useState<DragConversion | null>(null);
+  function triggerMorph(conversion: DragConversion) {
+    window.clearTimeout(morphTimer.current);
+    setMorph(conversion);
+    morphTimer.current = window.setTimeout(() => setMorph(null), 360);
+  }
+  useEffect(() => () => window.clearTimeout(morphTimer.current), []);
+
   const fitScale = useMemo(() => fit(allPoints, [], size.w, size.h, 110).k, [allPoints, size]);
   const gesture = useMapDrag(model, bundle, canEdit && !busy && !packed && !pathMode && !focus && (!editorMode || !!second),
-    camRef, fitScale, trackInput, next => onSaveBundle(next, recordMove(moves, bundle)));
+    camRef, fitScale, trackInput, next => onSaveBundle(next, recordMove(moves, bundle)), triggerMorph);
   const canModifyMap = canEdit && !busy && !packed && !editorMode && !gesture.preview;
   function step(direction: Direction) {
     if (!canModifyMap || gesture.drag.current) return;
@@ -641,8 +650,21 @@ export default function Graph({
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  const selectedGroupId = tag.startsWith("@") ? tag.slice(1)
+  const selectedGroupId = tag.startsWith("@") && model.entityById.get(tag.slice(1))?.kind === "group"
+    ? tag.slice(1)
     : !tag && model.entityById.get(chosen)?.kind === "group" ? chosen : "";
+  useEffect(() => {
+    if (tag.startsWith("@")) {
+      const id = tag.slice(1);
+      if (model.entityById.get(id)?.kind === "concept") {
+        setTag("");
+        choose(id);
+      }
+    } else if (!tag && chosen && model.entityById.get(chosen)?.kind === "group") {
+      setTag("@" + chosen);
+      choose("");
+    }
+  }, [model, tag, chosen]);
   const panelTag = tag || (selectedGroupId ? "@" + selectedGroupId : "");
   const copyId = selectedEntityId(chosen, tag, selectedGroupId);
   const canCopy = !!copyId && !pathMode && !editorMode && !busy && !gesture.preview;
@@ -2242,9 +2264,13 @@ export default function Graph({
         (pathMode && pathNodeSet.has(box.id));
       const isNeighborBox = neighbors.has(box.id);
       const moving = packMoving || preview?.moving.has(box.id);
+      const isDissolving = preview?.dissolving === box.id;
+      const isJustGrouped = morph?.grouped === box.id;
       const outside = outsideFilter(meaning, connectionFilter);
       const boxDimmed = outside || (activeContainers !== null && !activeContainers.has(box.id));
       const boxOpacity = outside ? dimmedOpacity.node : boxDimmed ? dimmedOpacity.group : 1;
+      const dissolveChipRadius =
+        style.shape === "pill" ? 32 : style.shape === "rounded" ? 15 : 0;
       return (
         <g
           key={box.id}
@@ -2252,55 +2278,87 @@ export default function Graph({
           style={{ transform: `translate(${center.x}px, ${center.y}px)` }}
           opacity={boxOpacity}
         >
-          <path
-            data-cluster={box.id}
-            d={outline(box.width, box.height, rx, style.shape)}
-            fill={color}
-            fillOpacity={
-              style.fill === "none" ? 0 : style.fill === "solid" ? .22 : isSelectedBox
-                ? Math.min(0.18, 0.09 + d * 0.02)
-                : Math.min(0.13, 0.04 + d * 0.018)
-            }
-            {...borderStroke(
-              style.border,
-              color,
-              preview?.target === box.id ? "var(--mint)" : isSelectedBox || isNeighborBox ? color : undefined,
+          <g
+            className={cn(
+              isJustGrouped && "kg-morph-to-group",
+              "transition-transform duration-[220ms] ease-fluid motion-reduce:transition-none",
             )}
-            strokeOpacity={
-              preview?.target === box.id ? 1 : isSelectedBox
-                ? 0.9
-                : isNeighborBox
-                  ? 0.72
-                  : Math.min(0.6, 0.28 + d * 0.08)
-            }
-            strokeWidth={
-              preview?.target === box.id ? 5 / cam.k : isSelectedBox
-                ? 3.2
-                : isNeighborBox
-                  ? 2.4
-                  : Math.max(0.9, 2.2 - d * 0.35)
-            }
-            className={moving ? "cursor-pointer" : boxRectClass}
-          />
-          <Decoration {...{style,meaning}} prefix="map" ink="var(--ink)" x={-box.width/2} y={-box.height/2} width={box.width} groupRadius={rx}/>
-          <text
-            textAnchor={isTop ? "middle" : "start"}
-            x={isTop ? 0 : -box.width / 2 + sidePad}
-            data-cluster={box.id}
-            y={labelY}
-            fill="var(--ink)"
-            fillOpacity={isTop ? 0.96 : 0.88}
-            fontSize={labelSize}
-            fontWeight={isTop ? 650 : 600}
-            letterSpacing={isTop ? undefined : "0.04em"}
-            className="cursor-pointer"
+            style={{
+              transformOrigin: "0 0",
+              transform: isDissolving ? "scale(0.97)" : undefined,
+            }}
           >
-            {box.name}
-          </text>
+            <path
+              data-cluster={box.id}
+              d={outline(box.width, box.height, rx, style.shape)}
+              fill={color}
+              fillOpacity={
+                isDissolving
+                  ? 0.04
+                  : style.fill === "none" ? 0 : style.fill === "solid" ? .22 : isSelectedBox
+                    ? Math.min(0.18, 0.09 + d * 0.02)
+                    : Math.min(0.13, 0.04 + d * 0.018)
+              }
+              {...borderStroke(
+                isDissolving ? "dashed" : style.border,
+                color,
+                preview?.target === box.id || isDissolving
+                  ? "var(--mint)"
+                  : isSelectedBox || isNeighborBox ? color : undefined,
+              )}
+              strokeOpacity={
+                preview?.target === box.id ? 1 : isDissolving
+                  ? 0.72
+                  : isSelectedBox
+                    ? 0.9
+                    : isNeighborBox
+                      ? 0.72
+                      : Math.min(0.6, 0.28 + d * 0.08)
+              }
+              strokeWidth={
+                preview?.target === box.id ? 5 / cam.k : isDissolving
+                  ? Math.max(1.8, 2.5 / cam.k)
+                  : isSelectedBox
+                    ? 3.2
+                    : isNeighborBox
+                      ? 2.4
+                      : Math.max(0.9, 2.2 - d * 0.35)
+              }
+              className={moving ? "cursor-pointer" : boxRectClass}
+            />
+            {isDissolving && (
+              <path
+                aria-hidden="true"
+                d={outline(218, 64, dissolveChipRadius, style.shape)}
+                fill="var(--plane)"
+                fillOpacity={0.42}
+                stroke="var(--mint)"
+                strokeOpacity={0.85}
+                strokeWidth={2 / cam.k}
+                strokeDasharray="6 4"
+                className="kg-dissolve-chip pointer-events-none"
+              />
+            )}
+            <Decoration {...{style,meaning}} prefix="map" ink="var(--ink)" x={-box.width/2} y={-box.height/2} width={box.width} groupRadius={rx}/>
+            <text
+              textAnchor={isTop ? "middle" : "start"}
+              x={isTop ? 0 : -box.width / 2 + sidePad}
+              data-cluster={box.id}
+              y={labelY}
+              fill="var(--ink)"
+              fillOpacity={isDissolving ? 0.72 : isTop ? 0.96 : 0.88}
+              fontSize={labelSize}
+              fontWeight={isTop ? 650 : 600}
+              letterSpacing={isTop ? undefined : "0.04em"}
+              className="cursor-pointer"
+            >
+              {box.name}
+            </text>
+          </g>
         </g>
       );
     }), [
-    focus, display, preview, appearance, mapFont, cam.k, selectedGroupId, second, pathMode,
+    focus, display, preview, morph, appearance, mapFont, cam.k, selectedGroupId, second, pathMode,
     pathNodeSet, neighbors, packMoving, connectionFilter, activeContainers,
   ]);
 
@@ -3208,7 +3266,12 @@ export default function Graph({
                 </g>
               ) : null}
               {connections}
-              {(focus ? [...display.entityById.values()] : display.concepts).map((c) => {
+              {(focus
+                ? [...display.entityById.values()]
+                : preview?.moving.size
+                  ? [...display.concepts].sort((a, b) => Number(preview.moving.has(a.id)) - Number(preview.moving.has(b.id)))
+                  : display.concepts
+              ).map((c) => {
                 const point = coords.get(c.id);
                 if (!point) return null;
                 const p = gesture.position(c.id, point);
@@ -3229,22 +3292,26 @@ export default function Graph({
                 const isOnPath = pathMode && pathNodeSet.has(c.id);
                 const isQuestionNode = questionHighlightOn && questionNodeSet.has(c.id);
                 const isNeighbor = neighbors.has(c.id);
+                const isGroupTarget = !!preview?.targetIsConcept && preview.target === c.id;
+                const isJustDissolved = morph?.dissolved === c.id;
                 const current = pathMode
                   ? isPathEndpoint
                   : tag
                     ? display.matchesTag(tree, c.id, tag)
                     : c.id === active || c.id === second;
-                const opacity = nodeOpacity({
-                  outside: outsideFilter(c.meaning, connectionFilter),
-                  pathMode,
-                  isOnPath,
-                  hasTag: !!tag,
-                  questionHighlight: questionHighlightOn,
-                  isQuestionNode,
-                  hasActive: !!active,
-                  current,
-                  isNeighbor,
-                });
+                const opacity = isGroupTarget
+                  ? 1
+                  : nodeOpacity({
+                      outside: outsideFilter(c.meaning, connectionFilter),
+                      pathMode,
+                      isOnPath,
+                      hasTag: !!tag,
+                      questionHighlight: questionHighlightOn,
+                      isQuestionNode,
+                      hasActive: !!active,
+                      current,
+                      isNeighbor,
+                    });
                 const dimmed = opacity < 1;
                 return (
                   <g
@@ -3270,10 +3337,34 @@ export default function Graph({
                       }
                     }}
                   >
-                    <NodeFace style={appearance[c.meaning]} meaning={c.meaning} inherited={c.color}
-                      font={mapFont} prefix="map" name={c.name} current={current}
-                      highlighted={highlightNode(!!focus, isNeighbor, isOnPath) || isQuestionNode}
-                      unresolved={isUnresolvedNode({ kind: "kind" in c ? c.kind : "concept", definition: c.definition })}/>
+                    {isGroupTarget && (
+                      <path
+                        aria-hidden="true"
+                        d={outline(266, 138, 17, appearance[c.meaning].shape)}
+                        fill="var(--mint)"
+                        fillOpacity={0.12}
+                        stroke="var(--mint)"
+                        strokeOpacity={0.95}
+                        strokeWidth={3 / cam.k}
+                        strokeDasharray="8 5"
+                        className="kg-group-cradle pointer-events-none"
+                      />
+                    )}
+                    <g
+                      className={cn(
+                        isJustDissolved && "kg-morph-to-node",
+                        "transition-transform duration-200 ease-fluid motion-reduce:transition-none",
+                      )}
+                      style={{
+                        transformOrigin: "0 0",
+                        transform: isGroupTarget ? "scale(1.04)" : undefined,
+                      }}
+                    >
+                      <NodeFace style={appearance[c.meaning]} meaning={c.meaning} inherited={c.color}
+                        font={mapFont} prefix="map" name={c.name} current={current}
+                        highlighted={highlightNode(!!focus, isNeighbor, isOnPath) || isQuestionNode || isGroupTarget}
+                        unresolved={isUnresolvedNode({ kind: "kind" in c ? c.kind : "concept", definition: c.definition })}/>
+                    </g>
                   </g>
                 );
               })}
@@ -3350,9 +3441,11 @@ export default function Graph({
                   {preview ? (
                     <>
                       <span>
-                        Drop into{" "}
+                        {preview.targetIsConcept ? "Group under " : "Drop into "}
                         <b className="font-semibold text-ink">
-                          {preview.target ? model.groupLabel(preview.target) : "open space"}
+                          {preview.target
+                            ? (model.entityById.get(preview.target)?.name ?? model.groupLabel(preview.target))
+                            : "open space"}
                         </b>
                       </span>
                       <kbd className="rounded border border-line px-1 font-mono text-[11px]">⇧</kbd>

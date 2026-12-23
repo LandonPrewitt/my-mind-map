@@ -96,7 +96,10 @@ function hasBlockingOverlay(target: EventTarget | null): boolean {
   return false;
 }
 
-/** The animated form that replaces the inspector content in edit mode. */
+/**
+ * The animated form that replaces the inspector content in edit mode. Pass `onEscape` only
+ * when closing saves the edits; forms that need an explicit save would lose typed text.
+ */
 function EditorForm({
   onSubmit,
   onPaste,
@@ -1143,7 +1146,7 @@ export function NodeEditorForm({
     <EditorForm
       onSubmit={handleSubmit}
       onPaste={attachmentsDraft.handlePaste}
-      onEscape={() => void handleClose()}
+      onEscape={isAutoSave ? () => void handleClose() : undefined}
       inert={isAutoSave ? deleting : busy || saving}
     >
       <FormHeader
@@ -1376,7 +1379,6 @@ export function RelationshipEditorForm({
     <EditorForm
       onSubmit={handleSubmit}
       onPaste={attachmentsDraft.handlePaste}
-      onEscape={handleCancel}
       inert={saving}
     >
       <FormHeader
@@ -2000,7 +2002,7 @@ export function AddQaNoteForm({
   }
 
   return (
-    <EditorForm onSubmit={handleSubmit} onEscape={onCancel} inert={saving}>
+    <EditorForm onSubmit={handleSubmit} inert={saving}>
       <FormHeader heading={<>Q&amp;A or note · {entityName}</>} onCancel={onCancel} />
 
       <Segmented

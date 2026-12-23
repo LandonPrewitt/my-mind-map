@@ -31,7 +31,7 @@ The animated examples let you pick out words, try different arrow directions and
 
 ## Choosing a node’s meaning and structure
 
-In the side panel, choose what the node represents and whether it can contain other nodes. Edits to existing nodes and groups save automatically as you edit—immediately for structure, meaning, parent group, links, attachments, and visuals, and after a short pause while typing text fields. Press `Escape` to flush pending edits and exit edit mode.
+In the side panel, choose what the node represents and whether it can contain other nodes. Edits to existing nodes and groups save automatically as you edit—immediately for structure, meaning, parent group, links, attachments, and visuals, and after a short pause while typing text fields. Press `Escape` while editing a node or group to save pending edits and close the form.
 
 | Meaning | Single item | Group |
 | --- | --- | --- |

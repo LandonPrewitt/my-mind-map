@@ -17,6 +17,7 @@ import { renameGraph } from "./engine/renameGraph";
 import { SquarePenIcon } from "./components/icons/square-pen";
 import { NewGraphModal, RenameGraphModal } from "./Editor";
 import { buildGraphModelWithLayout, type GraphModel } from "./engine/graphModel";
+import { dissolveEmptyGroups } from "./engine/mutations";
 import { AppTour } from "./AppTourPanel";
 import { afterQuestionSave, rememberTourShown, shouldShowTour, steps } from "./appTour";
 import { CompassIcon } from "./components/icons/compass";
@@ -192,11 +193,23 @@ export default function App() {
 
     Promise.all([loadGraphBundle(activeSlug), loadSubjectState(activeSlug)])
       .then(async ([{ source, bundle }, userState]) => {
-        const model = await buildGraphModelWithLayout(bundle);
+        const normalized = dissolveEmptyGroups(bundle);
+        const model = await buildGraphModelWithLayout(normalized);
         if (cancelled) return;
-        setLoaded({ moves: noMoves, slug: activeSlug, source, bundle, model, userState });
+        setLoaded({ moves: noMoves, slug: activeSlug, source, bundle: normalized, model, userState });
         setSaved(true);
         setLoading(false);
+        if (normalized !== bundle && source === "local") {
+          saveGraphBundle(activeSlug, normalized)
+            .then((res) => {
+              if (res.ok) {
+                listGraphs()
+                  .then((listing) => setGraphs(listing.graphs))
+                  .catch(() => {});
+              }
+            })
+            .catch(() => {});
+        }
       })
       .catch((err) => {
         if (cancelled) return;

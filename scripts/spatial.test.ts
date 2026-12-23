@@ -79,12 +79,19 @@ test("conversion preserves content, links and learning order, deletion lifts chi
   const lifted = dissolveGroup(back, "outer", false);
   assert.deepEqual(reload(lifted).concepts[0].groupPathIds, ["middle", "inner"]);
   assert.equal(lifted.relationships.relationships.length, 0);
-  assert.equal(reload(deleteConceptFromBundle(lifted, "leaf")).concepts.length, 0);
+  const afterDelete = reload(deleteConceptFromBundle(lifted, "leaf"));
+  assert.deepEqual(afterDelete.concepts.map((c) => [c.id, c.groupPathIds]), [["inner", ["middle"]]]);
 });
 
 test("automatic layout retains empty groups and can be pinned", async () => {
-  const empty = deleteConceptFromBundle(fixture, "leaf");
-  empty.layout = undefined;
+  const empty: DatasetBundle = {
+    ...structuredClone(fixture),
+    subject: { ...structuredClone(fixture.subject), defaultConceptId: undefined },
+    concepts: { concepts: [] },
+    relationships: { relationships: [] },
+    learningPath: undefined,
+    layout: undefined,
+  };
   const model = await buildGraphModelWithLayout(empty);
   assert.equal(model.containers.length, 4);
   const next = pin(empty, model);

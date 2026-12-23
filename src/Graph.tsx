@@ -3007,7 +3007,10 @@ export default function Graph({
                   // move, leaving the new group available at the same spot.
                   if (draft.newGroupName) {
                     const newGroup = nextBundle.subject.groups.at(-1)!;
-                    const before = place({ ...pin(bundle, model), subject: nextBundle.subject }, newGroup.id, point);
+                    const before = place({
+                      ...pin(bundle, model),
+                      subject: { ...bundle.subject, groups: [...bundle.subject.groups, newGroup] },
+                    }, newGroup.id, point);
                     nextMoves = recordMove(noMoves, before);
                   } else nextMoves = recordMove(moves, bundle);
                 }

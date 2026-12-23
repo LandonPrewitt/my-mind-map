@@ -186,6 +186,8 @@ export function updateConceptInBundle(
   conceptId: string,
   draft: ConceptDraft,
 ): DatasetBundle {
+  const existing = bundle.concepts.concepts.find((c) => c.id === conceptId);
+  const oldParentId = existing ? (existing.subgroupId ?? existing.groupId) : "";
   let working = bundle;
   let targetGroupId = draft.groupId;
   if (draft.newGroupName?.trim()) {
@@ -240,18 +242,23 @@ export function updateConceptInBundle(
     if (changed) layout = { ...layout, groups: updatedGroups };
   }
 
-  return {
+  const next: DatasetBundle = {
     ...working,
     concepts: { concepts },
     taxonomy,
     layout,
   };
+  return oldParentId && oldParentId !== targetGroupId
+    ? dissolveEmptyGroups(next, [oldParentId])
+    : next;
 }
 
 export function deleteConceptFromBundle(
   bundle: DatasetBundle,
   conceptId: string,
 ): DatasetBundle {
+  const deleted = bundle.concepts.concepts.find((c) => c.id === conceptId);
+  const parentId = deleted ? (deleted.subgroupId ?? deleted.groupId) : "";
   const retainTag = bundle.taxonomy.categories.some(c => c.id === conceptId);
   const remaining = bundle.concepts.concepts.filter((c) => c.id !== conceptId);
 
@@ -322,7 +329,7 @@ export function deleteConceptFromBundle(
       ? { ...bundle.subject, defaultConceptId: remaining[0]?.id }
       : bundle.subject;
 
-  return {
+  const next: DatasetBundle = {
     ...bundle,
     subject: {
       ...subject,
@@ -335,6 +342,7 @@ export function deleteConceptFromBundle(
     layout,
     questions,
   };
+  return parentId ? dissolveEmptyGroups(next, [parentId]) : next;
 }
 
 export function addRelationshipToBundle(
@@ -707,7 +715,10 @@ export function dissolveGroup(bundle: DatasetBundle, id: string, convert: boolea
     const location = c.subgroupId ?? c.groupId;
     Object.assign(c, membership(groups, location === id ? parent : location));
   }
-  if (!convert) return deleteConceptFromBundle(next, id);
+  if (!convert) {
+    const deleted = deleteConceptFromBundle(next, id);
+    return parent ? dissolveEmptyGroups(deleted, [parent]) : deleted;
+  }
 
   const tags = group.parentTags ?? [];
   next.taxonomy = ensureDeclaredTags(next, [id], tags);
@@ -729,6 +740,34 @@ export function dissolveGroup(bundle: DatasetBundle, id: string, convert: boolea
   if (chapters?.length && !chapters.some(ch => ch.conceptIds.includes(id)))
     chapters[chapters.length - 1].conceptIds.push(id);
   return next;
+}
+
+function isGroupEmpty(bundle: DatasetBundle, groupId: string): boolean {
+  const entry = groupTree(bundle.subject.groups).get(groupId);
+  if (!entry) return false;
+  if (entry.group.subgroups?.length) return false;
+  return !bundle.concepts.concepts.some((c) => (c.subgroupId ?? c.groupId) === groupId);
+}
+
+/**
+ * Converts empty groups (no direct subgroups and no direct concepts) into individual nodes,
+ * preserving each group's parent container (if nested) or making it standalone (if top-level).
+ * When `candidateIds` is provided, only those specific group IDs are checked.
+ */
+export function dissolveEmptyGroups(
+  bundle: DatasetBundle,
+  candidateIds?: Iterable<string>,
+): DatasetBundle {
+  const ids = candidateIds
+    ? [...new Set(candidateIds)].filter(Boolean)
+    : [...groupTree(bundle.subject.groups).keys()];
+  let working = bundle;
+  for (const id of ids) {
+    if (isGroupEmpty(working, id)) {
+      working = dissolveGroup(working, id, true);
+    }
+  }
+  return working;
 }
 
 export function collectAttachmentFilenames(bundle: DatasetBundle): Set<string> {

@@ -21,7 +21,7 @@ The animated examples let you pick out words, try different arrow directions and
 - **All links** shows every connection. **Concepts** and **Things** keep connections where both ends have that meaning.
 - Drag empty space to pan, or pinch with two fingers to zoom and pan together. Click the zoom percentage to fit the current view.
 - Use the side-panel toggle in the map toolbar (or in the panel header) or press `]` to collapse or reopen the details panel. Your choice is remembered across reloads, and selecting nodes on the map leaves a collapsed panel closed until you open it or start editing.
-- Drag a node onto another standalone node to turn the target into a group containing the dragged node. Drag the last remaining item out of a group to turn that group back into a standalone node automatically. Hold Shift while dragging to drop into open space.
+- Drag a node onto another standalone node to turn the target into a group containing the dragged node. Whenever a group has no remaining items (by dragging, editing, deleting, or loading a map with an empty group), it automatically converts into an individual node (keeping its parent group if nested). Hold Shift while dragging to drop into open space.
 - Click the `+` button in a node's top-right corner, or press `E` with a node selected, to expand or collapse its Markdown description inline on the canvas without changing the side panel. Press `Escape` to collapse open inline descriptions.
 - On narrow screens, Questions shares the details area above the map. Open a linked node to see its details, or close Questions to return to the panel.
 - In **Q&A and notes**, the counts reflect your search. Opening a node centers it on the map, and opening a question reveals its card.

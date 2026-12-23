@@ -1,6 +1,7 @@
 import {
   memo,
   useCallback,
+  useLayoutEffect,
   useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -16,6 +17,8 @@ import { IconButton } from "./components/ui/IconButton";
 import {
   canStartInlineEdit,
   expandButtonPosition,
+  DESCRIPTION_WIDTH,
+  fitDescriptionWidth,
   hasInlineDescription,
   shouldSaveInlineDescription,
 } from "./engine/nodeExpansion";
@@ -26,6 +29,25 @@ import type { Point } from "./schema";
 import type { NodeStyle } from "./schema/appearance";
 
 const saveShortcutTooltip = isMac ? "Save (Esc or ⌘↵)" : "Save (Esc or Ctrl+Enter)";
+
+/** Where the text cursor is on screen, when it is inside a description editor. */
+function caretRect(): DOMRect | undefined {
+  const selection = window.getSelection();
+  const node = selection?.focusNode;
+  const element = node instanceof Element ? node : node?.parentElement;
+  if (!selection || !node || !element?.closest(".ProseMirror")) return;
+  const range = document.createRange();
+  range.setStart(node, selection.focusOffset);
+  const rect = range.getBoundingClientRect();
+  // An empty line has no text to measure, so use the line itself.
+  return rect.height ? rect : element.getBoundingClientRect();
+}
+
+/** How far below its node a description box can reach, in map units. */
+export const DESCRIPTION_REACH = 4000;
+
+/** Space around the text of a description box: its padding and border. */
+const BOX_PADDING = { x: 30, y: 23 };
 
 const stopCanvasEvent = (e: SyntheticEvent) => {
   e.stopPropagation();
@@ -136,6 +158,7 @@ export const InlineDescriptionCard = memo(function InlineDescriptionCard({
   onEmptyClose,
   onSaveDefinition,
   onHoverStart,
+  onCaretMove,
 }: {
   id: string;
   name: string;
@@ -153,11 +176,39 @@ export const InlineDescriptionCard = memo(function InlineDescriptionCard({
     definition: string,
   ) => Promise<{ ok: boolean; errors?: string[] }>;
   onHoverStart?: () => void;
+  /** The text cursor moved while typing; the box never scrolls, so the map has to follow it. */
+  onCaretMove?: (caret: DOMRect) => void;
 }) {
   const [editing, setEditing] = useState(startInEditor);
   const [draft, setDraft] = useState(definition);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+
+  // Measure the rendered text to size the box, again whenever the text or its font changes.
+  const [content, setContent] = useState<HTMLDivElement | null>(null);
+  const [fitWidth, setFitWidth] = useState(DESCRIPTION_WIDTH.min);
+  useLayoutEffect(() => {
+    if (!content) return;
+    const fit = () => {
+      const width = content.style.width;
+      setFitWidth(fitDescriptionWidth((boxWidth) => {
+        content.style.width = `${boxWidth - BOX_PADDING.x}px`;
+        return content.offsetHeight + BOX_PADDING.y;
+      }));
+      content.style.width = width;
+    };
+    fit();
+    let settle = 0;
+    const observer = new ResizeObserver(() => {
+      window.clearTimeout(settle);
+      settle = window.setTimeout(fit, 200);
+    });
+    observer.observe(content);
+    return () => {
+      window.clearTimeout(settle);
+      observer.disconnect();
+    };
+  }, [content, definition]);
 
   const startEdit = useCallback(
     (e: ReactMouseEvent<HTMLDivElement>) => {
@@ -215,18 +266,23 @@ export const InlineDescriptionCard = memo(function InlineDescriptionCard({
       if (shouldSaveInlineDescription(e.nativeEvent)) {
         e.preventDefault();
         void handleSave();
+        return;
       }
+      requestAnimationFrame(() => {
+        const caret = caretRect();
+        if (caret) onCaretMove?.(caret);
+      });
     },
-    [editing, handleSave],
+    [editing, handleSave, onCaretMove],
   );
 
   return (
     <g style={{ transform: `translate(${position.x}px, ${position.y}px)` }}>
       <foreignObject
-        x={-196}
+        x={-400}
         y={38}
-        width={392}
-        height={440}
+        width={800}
+        height={DESCRIPTION_REACH}
         style={{ overflow: "visible", pointerEvents: "none" }}
       >
         <motion.div
@@ -234,8 +290,8 @@ export const InlineDescriptionCard = memo(function InlineDescriptionCard({
           aria-label={`${name} description`}
           data-node-description={id}
           data-inline-editing={editing ? "true" : undefined}
-          initial={{ opacity: 0, y: -6, scale: 0.96, width: 300 }}
-          animate={{ opacity: 1, y: 0, scale: 1, width: editing ? 380 : 300 }}
+          initial={{ opacity: 0, y: -6, scale: 0.96, width: DESCRIPTION_WIDTH.min }}
+          animate={{ opacity: 1, y: 0, scale: 1, width: editing ? Math.max(380, fitWidth) : fitWidth }}
           exit={{ opacity: 0, y: -4, scale: 0.97, transition: { duration: 0.14 } }}
           transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
           style={{ "--group-color": color, transformOrigin: "top center" } as CSSProperties}
@@ -259,7 +315,7 @@ export const InlineDescriptionCard = memo(function InlineDescriptionCard({
             "pointer-events-auto mx-auto cursor-auto select-text",
             "rounded-card border border-line border-t-2 border-t-group bg-surface",
             "font-sans text-[13px] leading-[1.55] text-ink shadow-popover",
-            editing ? "p-2" : "max-h-[260px] overflow-y-auto px-3.5 py-2.5",
+            editing ? "p-2" : "px-3.5 py-2.5 [&_pre]:whitespace-pre-wrap",
           )}
         >
           <AnimatePresence mode="wait" initial={false}>
@@ -327,6 +383,7 @@ export const InlineDescriptionCard = memo(function InlineDescriptionCard({
             ) : (
               <motion.div
                 key="view"
+                ref={setContent}
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}

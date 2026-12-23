@@ -804,8 +804,7 @@ export function RichMarkdownEditor({
         ref={mountRef}
         style={{ minHeight: `${minHeightPx}px` }}
         className={cn(
-          "overflow-y-auto",
-          compact ? "max-h-[200px] px-2.5 py-2" : "max-h-[42vh] px-3 py-2.5",
+          compact ? "px-2.5 py-2" : "max-h-[42vh] overflow-y-auto px-3 py-2.5",
         )}
         onClick={(e) => {
           // Clicking empty space below short text focuses the editor at the end.

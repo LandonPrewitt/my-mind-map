@@ -4,7 +4,10 @@ import {
   canStartInlineEdit,
   expandButtonPosition,
   expandDescriptionAction,
+  DESCRIPTION_WIDTH,
+  fitDescriptionWidth,
   hasInlineDescription,
+  panToReveal,
   promoteExpandedNode,
   pruneExpandedNodes,
   shouldSaveInlineDescription,
@@ -22,6 +25,22 @@ test("hasInlineDescription is true only when a non-whitespace definition exists"
   assert.equal(hasInlineDescription({ definition: null }), false);
   assert.equal(hasInlineDescription({ definition: "Low-Rank Adaptation" }), true);
   assert.equal(hasInlineDescription({ definition: "**Bold** _markdown_" }), true);
+});
+
+test("description boxes widen with their text and stop at the widest size", () => {
+  const textArea = (area: number) => (width: number) => area / width;
+  assert.equal(fitDescriptionWidth(textArea(9_000)), DESCRIPTION_WIDTH.min);
+  const medium = fitDescriptionWidth(textArea(150_000));
+  assert.ok(medium > DESCRIPTION_WIDTH.min && medium < DESCRIPTION_WIDTH.max);
+  assert.equal(fitDescriptionWidth(textArea(5_000_000)), DESCRIPTION_WIDTH.max);
+});
+
+test("the map pans just enough to bring the text cursor back into view", () => {
+  const view = { left: 0, right: 800, top: 0, bottom: 600 };
+  const caret = (x: number, top: number) => ({ left: x, right: x, top, bottom: top + 20 });
+  assert.deepEqual(panToReveal(caret(400, 300), view), { x: 0, y: 0 });
+  assert.deepEqual(panToReveal(caret(400, 600), view), { x: 0, y: -20 });
+  assert.deepEqual(panToReveal(caret(-30, -10), view), { x: 30, y: 10 });
 });
 
 test("E writes a first description on an editable map and toggles an existing one", () => {

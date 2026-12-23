@@ -22,12 +22,13 @@ import {
 import {
   expandDescriptionAction,
   hasInlineDescription,
+  panToReveal,
   promoteExpandedNode,
   pruneExpandedNodes,
   shouldTriggerExpandDescription,
   toggleExpandedNode,
 } from "./engine/nodeExpansion";
-import { InlineDescriptionCard, NodeExpandButton } from "./InlineNodeDescription";
+import { DESCRIPTION_REACH, InlineDescriptionCard, NodeExpandButton } from "./InlineNodeDescription";
 import { InlineNodeTitleInput } from "./InlineNodeTitleInput";
 import {
   nextDefaultNodeName,
@@ -1565,6 +1566,17 @@ export default function Graph({
     }
   }
 
+  function followCaret(caret: DOMRect) {
+    if (!surface) return;
+    const view = surface.getBoundingClientRect();
+    // Leave room for the toolbars along the top and bottom edges.
+    const { x, y } = panToReveal(caret, {
+      left: view.left + 24, right: view.right - 24, top: view.top + 72, bottom: view.bottom - 72,
+    });
+    const cam = camRef.current;
+    if (x || y) glide({ ...cam, x: cam.x + x, y: cam.y + y });
+  }
+
   function zoomed(c: Camera, f: number, px: number, py: number): Camera {
     const point = { x: px, y: py };
     return zoomAt(c, f, point, point, fitScale);
@@ -1639,9 +1651,6 @@ export default function Graph({
     const wheel = (e: WheelEvent) => {
       if (e.target instanceof Element) {
         if (e.target.closest("input, select, button")) return;
-        const card = e.target.closest("[data-node-description]");
-        if (card?.getAttribute("data-inline-editing") === "true") return;
-        if (card && card.scrollHeight > card.clientHeight + 1) return;
       }
       e.preventDefault();
       if (gesture.drag.current) return;
@@ -3718,8 +3727,8 @@ export default function Graph({
                     const x = cam.x + p.x * cam.k;
                     const y = cam.y + p.y * cam.k;
                     const outsideBy = Math.max(
-                      Math.max(-x, x - size.w) - 200 * cam.k,
-                      Math.max(-y - 380 * cam.k, y - size.h) - 40 * cam.k,
+                      Math.max(-x, x - size.w) - 400 * cam.k,
+                      Math.max(-y - DESCRIPTION_REACH * cam.k, y - size.h) - 40 * cam.k,
                     );
                     if (surface && outsideBy > overscan) return null;
                     return (
@@ -3741,6 +3750,7 @@ export default function Graph({
                           return res;
                         }}
                         onHoverStart={clearHover}
+                        onCaretMove={followCaret}
                       />
                     );
                   })}

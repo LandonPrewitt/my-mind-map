@@ -23,6 +23,33 @@ export function toggleExpandedNode(expandedIds: readonly string[], id: string): 
   return [...expandedIds, id];
 }
 
+/** Narrowest and widest an inline description box gets, in map units. */
+export const DESCRIPTION_WIDTH = { min: 300, max: 760 };
+
+/**
+ * Pick the narrowest box that shows a whole description without looking like a tall column.
+ * Past the widest size it only grows taller, so nothing is ever cut off.
+ */
+export function fitDescriptionWidth(heightAt: (width: number) => number): number {
+  const { min, max } = DESCRIPTION_WIDTH;
+  for (let width = min; width < max; width += 40) {
+    if (heightAt(width) <= width * 0.7) return width;
+  }
+  return max;
+}
+
+type Edges = { left: number; right: number; top: number; bottom: number };
+
+/** How far to pan the map so the text cursor is back inside the visible area; zeros when it already is. */
+export function panToReveal(caret: Edges, view: Edges): { x: number; y: number } {
+  const along = (start: number, end: number, min: number, max: number) =>
+    start < min ? min - start : end > max ? max - end : 0;
+  return {
+    x: along(caret.left, caret.right, view.left, view.right),
+    y: along(caret.top, caret.bottom, view.top, view.bottom),
+  };
+}
+
 /** Move an already-expanded node id to the end of the list so it layers above sibling cards. */
 export function promoteExpandedNode(expandedIds: readonly string[], id: string): string[] {
   const index = expandedIds.indexOf(id);

@@ -45,7 +45,7 @@ without a ref, an icon animates when the pointer is over the icon itself.
 
 ## Current set
 
-Lucide Animated: arrow-left, arrow-right, bold, book-text, check, chevron-down, chevron-left,
+Lucide Animated: a-arrow-down, a-arrow-up, arrow-left, arrow-right, bold, book-text, check, chevron-down, chevron-left,
 chevron-right, chevron-up, circle-help, compass, copy, expand, eye, eye-off, folder-plus,
 graduation-cap, grip-vertical, italic, layers, link, loader-circle, locate, maximize,
 message-circle-plus, minimize, moon, panel-right-open, play, plus, redo, refresh-cw, route, search,

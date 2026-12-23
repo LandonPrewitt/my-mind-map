@@ -105,6 +105,7 @@
     --scrollbar-thumb-hover: color-mix(in srgb, var(--muted) 62%, transparent);
     /* UseAnimations icons that cut a gap into themselves paint it with this. */
     --ua-knockout: var(--plane);
+    --definition-font-size: 13px;
   }
 
   .dark {
@@ -166,34 +167,36 @@
   /* Live WYSIWYG Markdown editor surface (TipTap / ProseMirror).
      Mirrors src/components/Markdown.tsx so editing matches the Folio reading view. */
   .rich-markdown-prose {
-    @apply min-h-[inherit] cursor-text font-serif text-sm leading-normal text-ink outline-none [overflow-wrap:anywhere];
+    font-size: var(--definition-font-size, 13px);
+    @apply min-h-[inherit] cursor-text font-serif leading-[1.55] text-ink outline-none transition-[font-size] duration-150 ease-fluid motion-reduce:transition-none [overflow-wrap:anywhere];
   }
   .rich-markdown-prose[aria-disabled="true"] {
     @apply cursor-not-allowed;
   }
   .rich-markdown-prose[data-empty="true"]::before {
     content: attr(data-placeholder);
-    @apply pointer-events-none float-left h-0 font-sans text-sm text-muted/75;
+    @apply pointer-events-none float-left h-0 font-sans text-[1em] text-muted/75;
   }
   .rich-markdown-prose > * + * {
     @apply mt-2;
   }
   .rich-markdown-prose p {
-    @apply m-0 leading-normal;
+    font-size: 1em;
+    @apply m-0 leading-[1.55];
   }
   .rich-markdown-prose h1 {
-    @apply m-0 mt-3 first:mt-0 font-serif text-lg leading-snug font-semibold text-ink;
+    @apply m-0 mt-3 first:mt-0 font-serif text-[1.28em] leading-snug font-semibold text-ink;
   }
   .rich-markdown-prose h2 {
-    @apply m-0 mt-2.5 first:mt-0 font-serif text-base leading-snug font-semibold text-ink;
+    @apply m-0 mt-2.5 first:mt-0 font-serif text-[1.14em] leading-snug font-semibold text-ink;
   }
   .rich-markdown-prose h3 {
-    @apply m-0 mt-2 first:mt-0 font-sans text-sm leading-snug font-semibold text-accent;
+    @apply m-0 mt-2 first:mt-0 font-sans text-[1em] leading-snug font-semibold text-accent;
   }
   .rich-markdown-prose h4,
   .rich-markdown-prose h5,
   .rich-markdown-prose h6 {
-    @apply m-0 mt-2 first:mt-0 font-sans text-xs leading-snug font-semibold tracking-[0.04em] text-muted uppercase;
+    @apply m-0 mt-2 first:mt-0 font-sans text-[0.86em] leading-snug font-semibold tracking-[0.04em] text-muted uppercase;
   }
   .rich-markdown-prose strong {
     @apply font-semibold text-ink;
@@ -209,7 +212,7 @@
     @apply rounded-sm border border-line/70 bg-surface px-1 py-0.5 font-mono text-[0.84em] text-accent;
   }
   .rich-markdown-prose pre {
-    @apply m-0 overflow-x-auto rounded-control border border-line bg-surface px-3 py-2 font-mono text-xs leading-relaxed text-ink;
+    @apply m-0 overflow-x-auto rounded-control border border-line bg-surface px-3 py-2 font-mono text-[0.86em] leading-relaxed text-ink;
   }
   .rich-markdown-prose pre code {
     @apply border-0 bg-transparent p-0 font-mono text-inherit;
@@ -221,10 +224,10 @@
     @apply m-0 list-disc space-y-1 pl-5 marker:text-accent/80;
   }
   .rich-markdown-prose ol {
-    @apply m-0 list-decimal space-y-1 pl-5 marker:font-mono marker:text-xs marker:text-accent/80;
+    @apply m-0 list-decimal space-y-1 pl-5 marker:font-mono marker:text-[0.86em] marker:text-accent/80;
   }
   .rich-markdown-prose li {
-    @apply leading-normal;
+    @apply leading-[1.55];
   }
   .rich-markdown-prose li > p {
     @apply m-0;

@@ -7,7 +7,7 @@ import type { AnimatedIconHandle } from "./icons/types";
 import { Tooltip } from "./ui/Tooltip";
 
 export const DEFINITION_DROP_CAP_CLASS =
-  "first-letter:float-left first-letter:pt-1 first-letter:pr-1.5 first-letter:font-serif first-letter:text-[44px] first-letter:leading-[0.84] first-letter:text-accent first-letter:uppercase";
+  "first-letter:float-left first-letter:pt-[0.08em] first-letter:pr-[0.14em] first-letter:font-serif first-letter:text-[2.6em] first-letter:leading-[0.84] first-letter:text-accent first-letter:uppercase";
 
 function CopyInlineButton({
   value,
@@ -130,19 +130,19 @@ function renderHeading(level: 1 | 2 | 3 | 4 | 5 | 6, children: ReactNode, key: s
   switch (level) {
     case 1:
       return (
-        <h3 key={key} className="m-0 mt-3 first:mt-0 font-serif text-lg leading-snug font-semibold text-ink">
+        <h3 key={key} className="m-0 mt-3 first:mt-0 font-serif text-[1.28em] leading-snug font-semibold text-ink">
           {children}
         </h3>
       );
     case 2:
       return (
-        <h4 key={key} className="m-0 mt-2.5 first:mt-0 font-serif text-base leading-snug font-semibold text-ink">
+        <h4 key={key} className="m-0 mt-2.5 first:mt-0 font-serif text-[1.14em] leading-snug font-semibold text-ink">
           {children}
         </h4>
       );
     case 3:
       return (
-        <h5 key={key} className="m-0 mt-2 first:mt-0 font-sans text-sm leading-snug font-semibold text-accent">
+        <h5 key={key} className="m-0 mt-2 first:mt-0 font-sans text-[1em] leading-snug font-semibold text-accent">
           {children}
         </h5>
       );
@@ -150,7 +150,7 @@ function renderHeading(level: 1 | 2 | 3 | 4 | 5 | 6, children: ReactNode, key: s
       return (
         <h6
           key={key}
-          className="m-0 mt-2 first:mt-0 font-sans text-xs leading-snug font-semibold tracking-[0.04em] text-muted uppercase"
+          className="m-0 mt-2 first:mt-0 font-sans text-[0.86em] leading-snug font-semibold tracking-[0.04em] text-muted uppercase"
         >
           {children}
         </h6>
@@ -169,7 +169,7 @@ function renderBlocks(blocks: MarkdownBlock[], keyPrefix: string, dropCap: boole
           <p
             key={key}
             className={cn(
-              "m-0 p-0 leading-normal",
+              "m-0 p-0 text-[1em] leading-[1.55]",
               useDropCap && DEFINITION_DROP_CAP_CLASS,
             )}
           >
@@ -191,7 +191,7 @@ function renderBlocks(blocks: MarkdownBlock[], keyPrefix: string, dropCap: boole
               </span>
               <CopyInlineButton value={block.value} label="Copy code" />
             </div>
-            <pre className="m-0 overflow-x-auto px-3 py-2 font-mono text-xs leading-relaxed text-ink">
+            <pre className="m-0 overflow-x-auto px-3 py-2 font-mono text-[0.86em] leading-relaxed text-ink">
               <code>{block.value}</code>
             </pre>
           </div>
@@ -214,14 +214,14 @@ function renderBlocks(blocks: MarkdownBlock[], keyPrefix: string, dropCap: boole
             className={cn(
               "m-0 space-y-1 pl-5",
               block.ordered
-                ? "list-decimal marker:font-mono marker:text-xs marker:text-accent/80"
+                ? "list-decimal marker:font-mono marker:text-[0.86em] marker:text-accent/80"
                 : "list-disc marker:text-accent/80",
             )}
           >
             {block.items.map((itemBlocks, itemIndex) => (
               <li
                 key={`${key}-li-${itemIndex}`}
-                className="leading-normal [&>ol]:mt-1 [&>p]:m-0 [&>ul]:mt-1"
+                className="leading-[1.55] [&>ol]:mt-1 [&>p]:m-0 [&>ul]:mt-1"
               >
                 {renderBlocks(itemBlocks, `${key}-li-${itemIndex}`, false)}
               </li>
@@ -250,7 +250,11 @@ export function Markdown({
   return (
     <div
       data-markdown-content
-      className={cn("space-y-2.5 [overflow-wrap:anywhere]", className)}
+      className={cn(
+        "space-y-2 [overflow-wrap:anywhere] transition-[font-size] duration-150 ease-fluid motion-reduce:transition-none",
+        className,
+        "text-[length:var(--definition-font-size,13px)]",
+      )}
     >
       {renderBlocks(blocks, "md", dropCap)}
     </div>

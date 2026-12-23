@@ -4,6 +4,9 @@ import { MotionConfig } from "motion/react";
 import "./index.css";
 import App from "./App";
 import { ConfirmProvider } from "./components/ui/ConfirmDialog";
+import { initDefinitionFontSize } from "./engine/definitionFontSize";
+
+initDefinitionFontSize();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

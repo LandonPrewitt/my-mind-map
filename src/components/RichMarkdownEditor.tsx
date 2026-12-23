@@ -9,6 +9,10 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
+import {
+  DEFAULT_DEFINITION_FONT_SIZE,
+  useDefinitionFontSize,
+} from "../engine/definitionFontSize";
 import { cn } from "../lib/cn";
 import { sanitizeMarkdownUrl } from "../lib/markdown";
 import {
@@ -16,6 +20,8 @@ import {
   richMarkdownExtensions,
   serializeRichMarkdown,
 } from "../lib/richMarkdown";
+import { AArrowDownIcon } from "./icons/a-arrow-down";
+import { AArrowUpIcon } from "./icons/a-arrow-up";
 import { BoldIcon } from "./icons/bold";
 import { CheckIcon } from "./icons/check";
 import { CodeIcon } from "./icons/code";
@@ -33,6 +39,7 @@ import type { AnimatedIcon } from "./icons/types";
 import { UndoIcon } from "./icons/undo";
 import { XIcon } from "./icons/x";
 import { IconButton } from "./ui/IconButton";
+import { Tooltip } from "./ui/Tooltip";
 
 export interface RichMarkdownEditorProps {
   value: string;
@@ -120,6 +127,16 @@ export function RichMarkdownEditor({
   // Roving tabindex for toolbar accessibility.
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const [focusedToolbarId, setFocusedToolbarId] = useState<string>("bold");
+
+  const {
+    fontSize,
+    decrease: decreaseFontSize,
+    increase: increaseFontSize,
+    reset: resetFontSize,
+    canDecrease: canDecreaseFontSize,
+    canIncrease: canIncreaseFontSize,
+    isDefault: isDefaultFontSize,
+  } = useDefinitionFontSize();
 
   const openLinkEditor = useCallback(() => {
     const editor = editorRef.current;
@@ -461,9 +478,18 @@ export function RichMarkdownEditor({
   const allItems = toolbarGroups.flat();
   const isItemEnabled = (item: ToolbarItem) =>
     !disabled && !!editor && (item.canRun ? item.canRun(editor) : true);
+  const fontSizeTabIds: { id: string; enabled: boolean }[] = [
+    { id: "fontSizeDown", enabled: canDecreaseFontSize },
+    { id: "fontSizeReset", enabled: !isDefaultFontSize },
+    { id: "fontSizeUp", enabled: canIncreaseFontSize },
+  ];
+  const allTabStops = [
+    ...allItems.map((item) => ({ id: item.id, enabled: isItemEnabled(item) })),
+    ...fontSizeTabIds,
+  ];
   const activeTabStopId =
-    allItems.find((item) => item.id === focusedToolbarId && isItemEnabled(item))?.id ??
-    allItems.find((item) => isItemEnabled(item))?.id ??
+    allTabStops.find((item) => item.id === focusedToolbarId && item.enabled)?.id ??
+    allTabStops.find((item) => item.enabled)?.id ??
     "bold";
 
   return (
@@ -526,6 +552,77 @@ export function RichMarkdownEditor({
             })}
           </Fragment>
         ))}
+
+        {/* Definition font-size adjuster (shared with the reading view) */}
+        <div
+          role="group"
+          aria-label="Definition text size"
+          className="ml-auto flex shrink-0 items-center gap-0.5 pl-1"
+        >
+          <span
+            role="separator"
+            aria-orientation="vertical"
+            className="mr-0.5 h-4 w-px shrink-0 bg-line/80"
+          />
+          <IconButton
+            data-format-id="fontSizeDown"
+            icon={AArrowDownIcon}
+            label="Decrease definition text size"
+            tooltip={`Smaller text (${fontSize}px)`}
+            variant="ghost"
+            size="sm"
+            disabled={!canDecreaseFontSize}
+            tabIndex={activeTabStopId === "fontSizeDown" ? 0 : -1}
+            iconSize={15}
+            className="size-7 rounded-md"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={decreaseFontSize}
+          />
+          <Tooltip
+            content={
+              isDefaultFontSize
+                ? `Text size: ${fontSize}px`
+                : `Reset text size (${DEFAULT_DEFINITION_FONT_SIZE}px)`
+            }
+          >
+            <button
+              type="button"
+              data-format-id="fontSizeReset"
+              aria-label={
+                isDefaultFontSize
+                  ? `Definition text size ${fontSize} pixels`
+                  : `Reset definition text size to ${DEFAULT_DEFINITION_FONT_SIZE} pixels`
+              }
+              disabled={isDefaultFontSize}
+              tabIndex={activeTabStopId === "fontSizeReset" ? 0 : -1}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={resetFontSize}
+              className={cn(
+                "inline-flex h-7 min-w-[26px] items-center justify-center rounded-md px-1 font-mono text-[11px] tabular-nums transition select-none",
+                "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+                isDefaultFontSize
+                  ? "cursor-default text-muted/75"
+                  : "cursor-pointer text-accent hover:bg-accent/10 active:scale-92",
+              )}
+            >
+              {fontSize}
+            </button>
+          </Tooltip>
+          <IconButton
+            data-format-id="fontSizeUp"
+            icon={AArrowUpIcon}
+            label="Increase definition text size"
+            tooltip={`Larger text (${fontSize}px)`}
+            variant="ghost"
+            size="sm"
+            disabled={!canIncreaseFontSize}
+            tabIndex={activeTabStopId === "fontSizeUp" ? 0 : -1}
+            iconSize={15}
+            className="size-7 rounded-md"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={increaseFontSize}
+          />
+        </div>
       </div>
 
       {/* Custom inline link editor bar */}

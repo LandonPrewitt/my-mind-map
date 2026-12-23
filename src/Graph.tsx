@@ -49,7 +49,7 @@ import { flushSync } from "react-dom";
 import { cameraTransform, overscan, useCamera } from "./useCamera";
 import { useMapDrag, zoomAt, type DragConversion } from "./useMapDrag";
 import { useTween } from "./useTween";
-import { packOffsets, shiftModel } from "./engine/packGroups";
+import { applyPackedLayoutToBundle, packOffsets, shiftModel } from "./engine/packGroups";
 import { litContainers, pin, place, placeNewNode, settleEdit } from "./engine/spatial";
 import { Branches, EditTags, useCategories } from "./Categories";
 import {
@@ -124,6 +124,7 @@ import type { AnimatedIcon, AnimatedIconHandle } from "./components/icons/types"
 import { ArrowBigRightIcon } from "./components/icons/arrow-big-right";
 import { ArrowLeftIcon } from "./components/icons/arrow-left";
 import { ArrowRightIcon } from "./components/icons/arrow-right";
+import { CheckIcon } from "./components/icons/check";
 import { ChevronRightIcon } from "./components/icons/chevron-right";
 import { CircleHelpIcon } from "./components/icons/circle-help";
 import { EyeIcon } from "./components/icons/eye";
@@ -578,13 +579,16 @@ export default function Graph({
    * width-to-height ratio is fixed when packing starts, so resizing doesn't reshuffle.
    */
   const [packAspect, setPackAspect] = useState(0);
-  const packed = packAspect > 0;
+  const keptPackedBundle = useRef<DatasetBundle | null>(null);
+  const packAccepted = keptPackedBundle.current === bundle;
+  const packed = packAspect > 0 && !packAccepted;
   const offsets = useMemo(() => packed ? packOffsets(live, packAspect) : undefined, [live, packAspect]);
   // Where the map is heading: camera framing and links use it right away.
   const layout = useMemo(() => offsets ? shiftModel(live, offsets) : live, [live, offsets]);
   // What the map draws: groups ease between the saved and packed places.
   const lastOffsets = useRef(offsets);
-  if (offsets) lastOffsets.current = offsets;
+  if (packAccepted) lastOffsets.current = undefined;
+  else if (offsets) lastOffsets.current = offsets;
   const packProgress = useTween(packed ? 1 : 0, 520);
   const packMoving = packProgress !== (packed ? 1 : 0);
   const display = useMemo(
@@ -676,6 +680,19 @@ export default function Graph({
   const gesture = useMapDrag(model, bundle, canEdit && !busy && !packed && !pathMode && !focus && (!editorMode || !!second),
     camRef, fitScale, trackInput, next => onSaveBundle(next, recordMove(moves, bundle)), triggerMorph);
   const canModifyMap = canEdit && !busy && !packed && !editorMode && !gesture.preview;
+  const canKeepPacked = packed && canEdit && !editorMode && !gesture.preview && !!offsets;
+  async function keepPackedLayout() {
+    if (!canKeepPacked || busy || !offsets) return;
+    const next = applyPackedLayoutToBundle(bundle, model, offsets);
+    keptPackedBundle.current = next;
+    const res = await onSaveBundle(next, recordMove(moves, bundle));
+    if (!res.ok) {
+      keptPackedBundle.current = null;
+      return;
+    }
+    lastOffsets.current = undefined;
+    setPackAspect(0);
+  }
   function step(direction: Direction) {
     if (!canModifyMap || gesture.drag.current) return;
     const restored = restoreMove(moves, direction, bundle);
@@ -1346,6 +1363,7 @@ export default function Graph({
   }
 
   function togglePack() {
+    keptPackedBundle.current = null;
     const { w, h } = sizeRef.current;
     const aspect = packed ? 0 : w / h;
     setPackAspect(aspect);
@@ -2783,6 +2801,29 @@ export default function Graph({
           onClick={togglePack}
         />
         <AnimatePresence mode="popLayout" initial={false}>
+          {canKeepPacked && (
+            <motion.span
+              key="keep-packed-layout"
+              className="inline-flex"
+              initial={{ opacity: 0, scale: 0.85 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.85 }}
+              transition={{ duration: 0.18 }}
+            >
+              <IconButton
+                icon={CheckIcon}
+                label="Keep packed layout"
+                tooltip="Keep packed layout: save this arrangement and resume moving"
+                variant="ghost"
+                tooltipSide="bottom"
+                className="text-accent"
+                disabled={busy}
+                onClick={() => void keepPackedLayout()}
+              />
+            </motion.span>
+          )}
+        </AnimatePresence>
+        <AnimatePresence mode="popLayout" initial={false}>
           {contextAction && (
             <motion.span
               key={contextAction.key}
@@ -2901,7 +2942,7 @@ export default function Graph({
         )}
       </AnimatePresence>
     </>
-  ), [...stillDeps, searchOpen, packed, appearance, onChangeAppearance, deleteTarget]);
+  ), [...stillDeps, searchOpen, packed, canKeepPacked, appearance, onChangeAppearance, deleteTarget]);
   const pathBar = useMemo(() => (
     <>
       <AnimatePresence initial={false}>

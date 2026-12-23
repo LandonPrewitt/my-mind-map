@@ -1,6 +1,6 @@
-import type { Point } from "../schema";
+import type { DatasetBundle, Point } from "../schema";
 import type { GraphModel } from "./graphModel";
-import { groupTree } from "./spatial";
+import { groupTree, pin } from "./spatial";
 
 export type PackRect = { id: string; x: number; y: number; w: number; h: number };
 
@@ -106,4 +106,16 @@ export function shiftModel(model: GraphModel, offsets: Map<string, Point>, t = 1
     groups: model.groups.map(g => ({ ...g, center: at(g.id, g.center) })),
     boundsById: new Map([...model.boundsById].map(([id, b]) => [id, { ...b, center: at(id, b.center) }])),
   };
+}
+
+/**
+ * Commits packed offsets into the bundle's manual layout positions so unpacking
+ * leaves every group and node in its packed place.
+ */
+export function applyPackedLayoutToBundle(
+  bundle: DatasetBundle,
+  model: GraphModel,
+  offsets: Map<string, Point>,
+): DatasetBundle {
+  return pin(bundle, shiftModel(model, offsets));
 }

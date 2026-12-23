@@ -165,7 +165,7 @@ test("only a press held still long enough draws a box; an earlier drag moves the
   mock.timers.tick(HOLD_MS);
   held.move(q);
   held.release(q);
-  assert.deepEqual(held.log, ["cover d,e", "select d,e"]);
+  assert.deepEqual(held.log, ["cover ", "cover d,e", "select d,e"]);
 
   // Without a drag, both a quick press and a held one are plain clicks.
   for (const wait of [0, HOLD_MS]) {
@@ -175,7 +175,7 @@ test("only a press held still long enough draws a box; an earlier drag moves the
     assert.equal(click.release(p), true);
     mock.timers.tick(HOLD_MS);
     click.move({ x: 50, y: 0 });
-    assert.deepEqual(click.log, []);
+    assert.deepEqual(click.log, wait ? ["cover "] : []);
   }
 });
 
@@ -186,6 +186,7 @@ test("the box reports what it covers only when that changes, and selects exactly
   const draw = gestures();
   draw.press(p);
   mock.timers.tick(HOLD_MS);
+  assert.deepEqual(draw.log, ["cover "], "the box takes over the selection before it is dragged");
   for (const to of [{ x: p.x + 9, y: p.y + 9 }, { x: p.x + 12, y: p.y + 12 }, onlyD, both, { x: both.x + 3, y: both.y }, onlyD])
     draw.move(to);
   draw.release(onlyD);
@@ -198,7 +199,7 @@ test("the box reports what it covers only when that changes, and selects exactly
   cancelled.move(topEnd);
   cancelled.cancel(topEnd);
   assert.equal(cancelled.release(topEnd), false);
-  assert.deepEqual(cancelled.log, ["cover top", "cover "]);
+  assert.deepEqual(cancelled.log, ["cover ", "cover top", "cover "]);
 });
 
 test("holding inside a group draws a box that selects its items without moving the group", t => {
@@ -213,7 +214,7 @@ test("holding inside a group draws a box that selects its items without moving t
       mock.timers.tick(HOLD_MS);
       held.move(q);
       assert.equal(held.release(q), false);
-      assert.deepEqual(held.log, ["cover " + items.join(), "select " + items.join()]);
+      assert.deepEqual(held.log, ["cover ", "cover " + items.join(), "select " + items.join()]);
     }
 
   const cancelled = gestures({ on: "inner" }), [p, q] = around("a", "b");
@@ -223,13 +224,13 @@ test("holding inside a group draws a box that selects its items without moving t
   cancelled.cancel(q);
   cancelled.move({ x: q.x, y: q.y + 50 });
   cancelled.release(q);
-  assert.deepEqual(cancelled.log, ["cover a,b", "cover "]);
+  assert.deepEqual(cancelled.log, ["cover ", "cover a,b", "cover "]);
 
   const click = gestures({ on: "inner" });
   click.press(p);
   mock.timers.tick(HOLD_MS);
   assert.equal(click.release(p), true);
-  assert.deepEqual(click.log, []);
+  assert.deepEqual(click.log, ["cover "]);
 });
 
 test("a quick drag, the title, Shift and Alt still move the group", t => {

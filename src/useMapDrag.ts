@@ -17,7 +17,7 @@ type Gesture = {
   hold?: ReturnType<typeof setTimeout>;
   /** Where on the map the selection box starts, once the press has been held. */
   corner?: Point;
-  /** What the selection box covers, once it is being drawn. */
+  /** What the selection box covers, once the press has been held. */
   covered?: string[];
   id?: string;
   /** Everything picked up with `id`: the whole selection, or just that item. */
@@ -68,7 +68,7 @@ export function useMapDrag(
     selection: string[];
     /** The map as drawn, when a mouse drag from empty space or inside a group may select items on it. */
     boxModel: GraphModel | null;
-    /** Called while the box is drawn, only when what it covers changes. */
+    /** Called when the box starts, covering nothing, and then only when what it covers changes. */
     onCover: (ids: string[]) => void;
     onSelect: (ids: string[]) => void;
     spaceHeld: boolean;
@@ -148,7 +148,9 @@ export function useMapDrag(
       d.hold = setTimeout(() => {
         d.hold = undefined;
         d.corner = corner;
+        d.covered = [];
         showBox([corner, corner]);
+        onCover([]);
       }, HOLD_MS);
     }
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -176,7 +178,7 @@ export function useMapDrag(
       const point = mapPoint(e, camera.current);
       showBox([d.corner, point]);
       const covered = boxModel ? itemsInBox(boxModel, d.corner, point) : [];
-      if (covered.length !== d.covered?.length || covered.some((id, i) => id !== d.covered![i])) {
+      if (covered.join() !== d.covered?.join()) {
         d.covered = covered;
         onCover(covered);
       }
@@ -223,7 +225,7 @@ export function useMapDrag(
     if (!d || d.pointer !== e.pointerId) return false;
     const result = update(e);
     end(d);
-    if (d.covered) onSelect(d.covered);
+    if (d.covered && d.moved) onSelect(d.covered);
     if (result && d.id && enabled) {
       if (result.targetIsConcept || result.dissolving.length) {
         onConvert({

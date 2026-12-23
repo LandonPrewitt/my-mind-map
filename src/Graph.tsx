@@ -1420,11 +1420,13 @@ export default function Graph({
           : mapModel.related(selectedGroupId || chosen)
         : mapModel.relationships,
     [focus, mapModel, pathMode, onlySelected, pathResult, tag, selectedGroupId, chosen]);
+  // From the moment the selection box starts, before it covers anything.
+  const selecting = multi.length > 0 || !!gesture.box;
   const active = pathMode
     ? ""
     : selectedGroupId
       ? selectedGroupId
-      : tag || multi.length
+      : tag || selecting
         ? ""
         : (!armed && !focus && !onlySelected && hover) || chosen;
   const activeEntity = model.entityById.get(active || selectedGroupId || chosen);
@@ -2460,7 +2462,7 @@ export default function Graph({
   const hovered = hover ? model.conceptById.get(hover) : undefined;
   const hoveredPoint = hovered ? coords.get(hovered.id) : undefined;
   camera.tooltipPoint.current = hoveredPoint;
-  const hasHighlight = pathMode || !!tag || multi.length > 0 || questionHighlightOn || !!active;
+  const hasHighlight = pathMode || !!tag || selecting || questionHighlightOn || !!active;
   const activeContainers = useMemo(() => !focus && !preview && hasHighlight
     ? litContainers(
         display.subject.groups,
@@ -2468,7 +2470,7 @@ export default function Graph({
           ...multiSet,
           ...(pathMode
             ? pathNodeSet
-            : questionHighlightOn
+            : questionHighlightOn && !selecting
               ? [...questionNodeSet, ...(active ? [active] : [])]
               : [...neighbors, ...(active ? [active] : []), ...(second ? [second] : [])]),
           ...display.concepts.flatMap((c) => {
@@ -2484,7 +2486,7 @@ export default function Graph({
               outside: outsideFilter(c.meaning, connectionFilter),
               pathMode,
               isOnPath,
-              hasTag: !!tag || multi.length > 0,
+              hasTag: !!tag || selecting,
               questionHighlight: questionHighlightOn,
               isQuestionNode,
               hasActive: !!active,
@@ -2497,7 +2499,7 @@ export default function Graph({
         selectedGroupId,
       )
     : null, [focus, preview, hasHighlight, display, pathMode, pathNodeSet, questionHighlightOn,
-      questionNodeSet, active, neighbors, second, tag, multiSet, tree, connectionFilter, selectedGroupId]);
+      questionNodeSet, active, neighbors, second, tag, multiSet, selecting, tree, connectionFilter, selectedGroupId]);
   const contextAction = tag
     ? { key: "clear", icon: XIcon, label: tag.startsWith("@") ? "Clear group" : "Clear tag" }
     : focus
@@ -2766,7 +2768,7 @@ export default function Graph({
                 opacity={edgeOpacity({
                   hidden: hideEdges,
                   pathMode,
-                  tagOnly: (!!tag && !selectedGroupId) || multi.length > 0,
+                  tagOnly: (!!tag && !selectedGroupId) || selecting,
                   lit,
                   hasHighlight: !!active || questionHighlightOn,
                   sameGroup: fromEntity?.groupId === toEntity?.groupId,
@@ -2850,7 +2852,7 @@ export default function Graph({
         };
       }));
   }, [visible, display, preview, focus, coords, pathMode, pathEdgeIndex, active, questionHighlightOn,
-    questionNodeSet, mapFont, accent, hideEdges, tag, multi.length, selectedGroupId, stepZoom, chosen, second, onChangeExpanded]);
+    questionNodeSet, mapFont, accent, hideEdges, tag, selecting, selectedGroupId, stepZoom, chosen, second, onChangeExpanded]);
 
   // Camera movement periodically re-renders Graph. These parts of the page do not
   // depend on the camera, the viewport size or the hovered concept, so they are built once
@@ -3725,7 +3727,7 @@ export default function Graph({
                         outside: outsideFilter(c.meaning, connectionFilter),
                         pathMode,
                         isOnPath,
-                        hasTag: !!tag || multi.length > 0,
+                        hasTag: !!tag || selecting,
                         questionHighlight: questionHighlightOn,
                         isQuestionNode,
                         hasActive: !!active,

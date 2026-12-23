@@ -25,6 +25,7 @@ import {
 } from "./MediaControls";
 import { VisualsEditor } from "./visuals/VisualsEditor";
 import { cn } from "./lib/cn";
+import { Markdown } from "./components/Markdown";
 import { Button } from "./components/ui/Button";
 import { useConfirm } from "./components/ui/ConfirmDialog";
 import { Dialog } from "./components/ui/Dialog";
@@ -37,10 +38,12 @@ import { ArrowRightIcon } from "./components/icons/arrow-right";
 import { CheckIcon } from "./components/icons/check";
 import { ChevronsLeftRightIcon } from "./components/icons/chevrons-left-right";
 import { CircleHelpIcon } from "./components/icons/circle-help";
+import { EyeIcon } from "./components/icons/eye";
 import { FilePenLineIcon } from "./components/icons/file-pen-line";
 import { FolderPlusIcon } from "./components/icons/folder-plus";
 import { Link2Icon } from "./components/icons/link-2";
 import { PlusIcon } from "./components/icons/plus";
+import { SquarePenIcon } from "./components/icons/square-pen";
 import { TrashIcon } from "./components/icons/trash";
 import { XIcon } from "./components/icons/x";
 
@@ -171,6 +174,88 @@ function Field({
       </span>
       {children}
     </Tag>
+  );
+}
+
+/** A Markdown-capable textarea with an instant icon-only Edit / Preview toggle. */
+function MarkdownField({
+  label,
+  value,
+  onChange,
+  placeholder,
+  rows = 4,
+  extra,
+  tourTarget,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  rows?: number;
+  extra?: ReactNode;
+  tourTarget?: boolean;
+}) {
+  const [preview, setPreview] = useState(false);
+  const labelId = useId();
+  const hasContent = value.trim().length > 0;
+  const showingPreview = preview && hasContent;
+
+  return (
+    <Field
+      as="div"
+      label={label}
+      labelId={labelId}
+      extra={
+        <div className="flex items-center gap-1.5">
+          {extra}
+          <IconButton
+            icon={showingPreview ? SquarePenIcon : EyeIcon}
+            label={showingPreview ? "Edit Markdown" : "Preview Markdown"}
+            pressed={showingPreview}
+            disabled={!hasContent}
+            variant="ghost"
+            size="sm"
+            className="size-6"
+            iconSize={14}
+            onClick={() => setPreview((p) => !p)}
+          />
+        </div>
+      }
+    >
+      <AnimatePresence mode="wait" initial={false}>
+        {showingPreview ? (
+          <motion.div
+            key="preview"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            {...(tourTarget ? { "data-tour-editor-definition": "" } : {})}
+            className="min-h-[104px] rounded-lg border border-line bg-canvas px-3 py-2.5 font-serif text-sm leading-normal text-ink"
+          >
+            <Markdown source={value} />
+          </motion.div>
+        ) : (
+          <motion.div
+            key="edit"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <textarea
+              className={textareaClass}
+              rows={rows}
+              aria-labelledby={labelId}
+              value={value}
+              {...(tourTarget ? { "data-tour-editor-definition": "" } : {})}
+              onChange={(e) => onChange(e.target.value)}
+              placeholder={placeholder}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </Field>
   );
 }
 
@@ -626,16 +711,14 @@ export function NodeEditorForm({
 
   const details = (
     <div className="flex flex-col gap-3">
-      <Field label="Definition">
-        <textarea
-          className={textareaClass}
-          rows={4}
-          value={definition}
-          data-tour-editor-definition
-          onChange={(e) => setDefinition(e.target.value)}
-          placeholder="Optional — add a definition whenever you're ready…"
-        />
-      </Field>
+      <MarkdownField
+        label="Definition"
+        rows={4}
+        value={definition}
+        tourTarget
+        onChange={setDefinition}
+        placeholder="Optional — supports Markdown…"
+      />
 
       <Field label="Parent tags">
         <ParentTagsInput
@@ -1161,18 +1244,14 @@ export function NewGraphModal({
                   placeholder={title.trim() || "Defaults to subject title"}
                 />
               </Field>
-              <Field
+              <MarkdownField
                 label="Definition"
+                rows={3}
                 extra={<Counter count={firstConceptDefinition.trim().length} min={20} optional />}
-              >
-                <textarea
-                  className={textareaClass}
-                  rows={3}
-                  value={firstConceptDefinition}
-                  onChange={(e) => setFirstConceptDefinition(e.target.value)}
-                  placeholder="Optional starting definition — you can edit or expand it anytime…"
-                />
-              </Field>
+                value={firstConceptDefinition}
+                onChange={setFirstConceptDefinition}
+                placeholder="Optional starting definition — supports Markdown…"
+              />
             </FieldGroup>
 
             <Tooltip content="Saved locally with an automatic grouped layout">
@@ -1312,16 +1391,14 @@ export function GroupEditorForm({
         <input className={fieldClass} required value={name} onChange={(e) => setName(e.target.value)} />
       </Field>
 
-      <Field label={kind === "group" ? "Description" : "Definition"}>
-        <textarea
-          className={textareaClass}
-          rows={4}
-          value={definition}
-          data-tour-editor-definition
-          onChange={(e) => setDefinition(e.target.value)}
-          placeholder="Describe what this group represents and how its nodes fit together…"
-        />
-      </Field>
+      <MarkdownField
+        label={kind === "group" ? "Description" : "Definition"}
+        rows={4}
+        value={definition}
+        tourTarget
+        onChange={setDefinition}
+        placeholder="Describe what this group represents — supports Markdown…"
+      />
 
       <Field label="Parent tags">
         <ParentTagsInput

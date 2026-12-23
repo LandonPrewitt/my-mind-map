@@ -85,6 +85,8 @@ import { AttachmentLightbox, AttachmentsGallery, LinksList } from "./MediaContro
 import { isVisualId, visualName } from "./visuals/catalog";
 import { NodeVisual } from "./visuals/registry";
 import { cn } from "./lib/cn";
+import { markdownToPlainText } from "./lib/markdown";
+import { Markdown } from "./components/Markdown";
 import { Combobox } from "./components/ui/Combobox";
 import { useConfirm } from "./components/ui/ConfirmDialog";
 import { Disclosure } from "./components/ui/Disclosure";
@@ -1390,7 +1392,7 @@ export default function Graph({
   const searchIndex = useMemo(() => [...model.entityById.values()].map(c => ({
     concept: c,
     name: c.name.toLowerCase(),
-    text: [c.name, c.aliases.join(" "), c.groupName, c.definition,
+    text: [c.name, c.aliases.join(" "), c.groupName, markdownToPlainText(c.definition ?? ""),
       (tags[c.id] ?? []).map(t => formatTag(t, model)).join(" ")].join(" ").toLowerCase(),
   })), [model, tags]);
   const matches = useMemo(() => {
@@ -1770,15 +1772,7 @@ export default function Graph({
         {panelTop(selected.groupName, selected.groupId, nodeActions(false))}
         <h2 data-tour-node-heading className={heading}>{headingName(selected.id)}</h2>
         {selected.definition.trim() ? (
-          <p
-            className={cn(
-              reading,
-              "p-0 leading-normal",
-              "first-letter:float-left first-letter:pt-1 first-letter:pr-1.5 first-letter:font-serif first-letter:text-[44px] first-letter:leading-[0.84] first-letter:text-accent first-letter:uppercase",
-            )}
-          >
-            {selected.definition}
-          </p>
+          <Markdown source={selected.definition} dropCap className={reading} />
         ) : (
           <p className={cn(reading, "flex items-center gap-2 p-0 text-muted")}>
             <span className="inline-block size-2 rounded-full bg-warning" aria-hidden="true" />
@@ -1972,8 +1966,8 @@ export default function Graph({
         <h2 className={cn(heading, categoryHeading)}>
           {selectedGroup ? headingName(selectedGroup.id, formatTag(tag, model)) : formatTag(tag, model)}
         </h2>
-        {selectedGroup?.definition && (
-          <p className={cn(reading, "leading-normal")}>{selectedGroup.definition}</p>
+        {selectedGroup?.definition?.trim() && (
+          <Markdown source={selectedGroup.definition} className={reading} />
         )}
         {selectedGroup && (tags[selectedGroup.id] ?? []).length > 0 && (
           <div className="tagGrid mt-[13px] mb-[18px] flex flex-wrap gap-x-[5px] gap-y-1" role="group" aria-label="Tags">

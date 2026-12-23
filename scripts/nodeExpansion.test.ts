@@ -14,6 +14,7 @@ import {
   shouldTriggerExpandDescription,
   toggleExpandedNode,
 } from "../src/engine/nodeExpansion";
+import { selectedEntityId } from "../src/engine/selection";
 import { updateEntityDefinitionInBundle } from "../src/engine/mutations";
 import type { DatasetBundle } from "../src/schema";
 
@@ -50,6 +51,20 @@ test("E writes a first description on an editable map and toggles an existing on
   assert.equal(expandDescriptionAction({}, true), "write");
   assert.equal(expandDescriptionAction({}, false), null);
   assert.equal(expandDescriptionAction(undefined, true), null);
+});
+
+test("E acts on a selected group exactly as it does on a selected node", () => {
+  const entities = new Map([
+    ["node", { definition: "Text" }], ["group", { definition: "Text" }], ["empty-group", {}],
+  ]);
+  // A node is selected by id, and a group through its "@" tag.
+  const nodeId = selectedEntityId("node", "", "");
+  const groupId = selectedEntityId("", "@group", "group");
+  assert.equal(expandDescriptionAction(entities.get(nodeId), true), "toggle");
+  assert.equal(expandDescriptionAction(entities.get(groupId), true), "toggle");
+  assert.equal(expandDescriptionAction(entities.get(selectedEntityId("", "@empty-group", "empty-group")), true), "write");
+  // A "#tag" filter selects no single node or group.
+  assert.equal(expandDescriptionAction(entities.get(selectedEntityId("node", "topic", "")), true), null);
 });
 
 test("a card for a first description stays open while it is being written", () => {

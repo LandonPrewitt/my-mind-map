@@ -813,20 +813,17 @@ export default function Graph({
     }
   }
 
-  const expandAction = !tag && chosen
-    ? expandDescriptionAction(
-        (focus ? model.entityById : model.conceptById).get(chosen),
-        canModifyMap && !pathMode && !inlineTitleEdit,
-      )
-    : null;
+  // copyId is the selected node or group, so both get the same shortcuts.
+  const expandAction = expandDescriptionAction(
+    model.entityById.get(copyId),
+    canModifyMap && !pathMode && !inlineTitleEdit,
+  );
   const renameTargetId =
     canModifyMap &&
     !pathMode &&
     !inlineTitleEdit &&
-    !tag &&
-    chosen &&
-    (focus ? model.entityById.has(chosen) : model.conceptById.has(chosen))
-      ? chosen
+    model.entityById.has(copyId)
+      ? copyId
       : "";
 
   useEffect(() => {
@@ -888,8 +885,8 @@ export default function Graph({
         isEditableTarget,
       })) {
         e.preventDefault();
-        if (expandAction === "write") writeNodeDescription(chosen);
-        else toggleNodeDescription(chosen);
+        if (expandAction === "write") writeNodeDescription(copyId);
+        else toggleNodeDescription(copyId);
         return;
       }
       if (shouldTriggerInlineRename(e, {
@@ -2434,41 +2431,52 @@ export default function Graph({
       ? { key: "locate", icon: LocateIcon, label: "Locate in map" }
       : null;
 
+  /** Where a group's name sits, so its box, name editor and description all line up. */
+  function groupHeader(box: (typeof display.containers)[number]) {
+    const entity = display.entityById.get(box.id);
+    const meaning = entity?.meaning ?? "concept";
+    const style = appearance[meaning];
+    const d = box.depth;
+    const isTop = d === 0;
+    const rx = style.shape === "pill" ? 34 : isTop
+      ? Math.min(64, box.height * 0.12)
+      : Math.max(8, 26 - d * 5);
+    const topPad = isTop ? 62 : d === 1 ? 42 : 34;
+    const canExpand = hasInlineDescription(entity);
+    const sidePad = style.tag !== "none" ? 84 : style.icon !== "none" ? 38 : 24;
+    // Keep the name clear of the button in the right corner; a centered name needs the same room on both sides.
+    const endPad = canExpand ? Math.max(sidePad, 40) : sidePad;
+    const labelWidth = box.width - endPad - (isTop ? endPad : sidePad);
+    const maxByHeight = isTop ? 36 : Math.max(15, topPad * 0.54);
+    const maxByWidth = Math.max(
+      11,
+      labelWidth /
+        Math.max(
+          estimateText(box.name, mapFont, isTop ? 650 : 600, 0.62, isTop ? 0 : 0.04),
+          1,
+        ),
+    );
+    const maxSize = Math.min(maxByHeight, maxByWidth);
+    const minSize = Math.min(
+      maxSize,
+      isTop ? 22 : Math.max(11, 17 - d * 2),
+    );
+    const zoomedSize =
+      (isTop ? 15 : Math.max(9.5, 12 - d * 1.1)) / cam.k;
+    const labelSize = Math.min(
+      maxSize,
+      Math.max(minSize, zoomedSize),
+    );
+    const labelY =
+      -box.height / 2 + (topPad + labelSize * 0.68) / 2;
+    return { meaning, style, d, isTop, rx, topPad, sidePad, labelWidth, labelSize, labelY, canExpand };
+  }
+
   const containers = useMemo(() => !focus &&
     display.containers.map((box) => {
       const center = gesture.position(box.id, box.center);
-      const meaning = display.entityById.get(box.id)?.meaning ?? "concept";
-      const style = appearance[meaning];
+      const { meaning, style, d, isTop, rx, sidePad, labelSize, labelY, canExpand } = groupHeader(box);
       const color = style.color ?? box.color;
-      const d = box.depth;
-      const isTop = d === 0;
-      const rx = style.shape === "pill" ? 34 : isTop
-        ? Math.min(64, box.height * 0.12)
-        : Math.max(8, 26 - d * 5);
-      const topPad = isTop ? 62 : d === 1 ? 42 : 34;
-      const sidePad = style.tag !== "none" ? 84 : style.icon !== "none" ? 38 : 24;
-      const maxByHeight = isTop ? 36 : Math.max(15, topPad * 0.54);
-      const maxByWidth = Math.max(
-        11,
-        (box.width - sidePad * 2) /
-          Math.max(
-            estimateText(box.name, mapFont, isTop ? 650 : 600, 0.62, isTop ? 0 : 0.04),
-            1,
-          ),
-      );
-      const maxSize = Math.min(maxByHeight, maxByWidth);
-      const minSize = Math.min(
-        maxSize,
-        isTop ? 22 : Math.max(11, 17 - d * 2),
-      );
-      const zoomedSize =
-        (isTop ? 15 : Math.max(9.5, 12 - d * 1.1)) / cam.k;
-      const labelSize = Math.min(
-        maxSize,
-        Math.max(minSize, zoomedSize),
-      );
-      const labelY =
-        -box.height / 2 + (topPad + labelSize * 0.68) / 2;
       const isSelectedBox =
         selectedGroupId === box.id ||
         second === box.id ||
@@ -2485,7 +2493,7 @@ export default function Graph({
       return (
         <g
           key={box.id}
-          className={cn(moving ? boxClassDragging : boxClass, boxDimmed && dimmedFilter)}
+          className={cn("group/node", moving ? boxClassDragging : boxClass, boxDimmed && dimmedFilter)}
           style={{ transform: `translate(${center.x}px, ${center.y}px)` }}
           opacity={boxOpacity}
         >
@@ -2560,7 +2568,7 @@ export default function Graph({
               />
             )}
             <Decoration {...{style,meaning}} prefix="map" ink="var(--ink)" x={-box.width/2} y={-box.height/2} width={box.width} groupRadius={rx}/>
-            <text
+            {inlineTitleEdit?.id !== box.id && <text
               textAnchor={isTop ? "middle" : "start"}
               x={isTop ? 0 : -box.width / 2 + sidePad}
               data-cluster={box.id}
@@ -2573,13 +2581,29 @@ export default function Graph({
               className="cursor-pointer"
             >
               {box.name}
-            </text>
+            </text>}
+            {canExpand && (
+              // The button places itself in the corner of a 218×64 node; move that corner to the group's.
+              <g transform={`translate(${box.width / 2 - 109 - Math.max(4, rx * 0.35)} ${labelY - labelSize * 0.34 + 18})`}>
+                <NodeExpandButton
+                  id={box.id}
+                  name={box.name}
+                  shape={style.shape}
+                  color={color}
+                  solid={false}
+                  expanded={expandedNodeSet.has(box.id)}
+                  tabIndex={0}
+                  onToggle={toggleNodeDescription}
+                  onHoverStart={clearHover}
+                />
+              </g>
+            )}
           </g>
         </g>
       );
     }), [
     focus, display, preview, morph, appearance, mapFont, cam.k, selectedGroupId, second, pathMode,
-    pathNodeSet, neighbors, packMoving, connectionFilter, activeContainers,
+    pathNodeSet, neighbors, packMoving, connectionFilter, activeContainers, expandedNodeSet, inlineTitleEdit?.id,
   ]);
 
   // Zoom only changes path numbers. Arrow sizes are controlled by the SVG markers.
@@ -3476,11 +3500,7 @@ export default function Graph({
                 };
                 if (target && model.entityById.has(target)) {
                   emptyClicks.current = 0;
-                  const canRenameTarget =
-                    canModifyMap &&
-                    !pathMode &&
-                    (focus ? model.entityById.has(target) : model.conceptById.has(target));
-                  if (canRenameTarget) startInlineTitleRename(target);
+                  if (canModifyMap && !pathMode) startInlineTitleRename(target);
                   else open(target);
                 } else if (node?.hasAttribute("data-link"))
                   explain(Number(node.getAttribute("data-link")));
@@ -3726,13 +3746,40 @@ export default function Graph({
                   );
                 });
               })()}
+              {!focus && inlineTitleEdit && display.containers.filter((b) => b.id === inlineTitleEdit.id).map((box) => {
+                const { isTop, sidePad, labelWidth, labelSize, labelY } = groupHeader(box);
+                const center = gesture.position(box.id, box.center);
+                const x = isTop ? center.x : center.x - box.width / 2 + sidePad + labelWidth / 2;
+                return (
+                  <g key={box.id} style={{ transform: `translate(${x}px, ${center.y + labelY - labelSize * 0.34}px)` }}>
+                    <InlineNodeTitleInput
+                      id={box.id}
+                      initialValue={inlineTitleEdit.initialValue}
+                      fallback={inlineTitleEdit.fallback}
+                      mode={inlineTitleEdit.mode}
+                      font={mapFont}
+                      ink="var(--ink)"
+                      width={labelWidth}
+                      fontSize={labelSize}
+                      align={isTop ? "center" : "left"}
+                      onCommit={(draft) => void commitInlineTitle(inlineTitleEdit, draft)}
+                      onCancel={() => cancelInlineTitle(box.id)}
+                    />
+                  </g>
+                );
+              })}
               <g data-expanded-descriptions>
                 <AnimatePresence>
                   {expandedNodes.map((id) => {
-                    const entity = focus ? display.entityById.get(id) : display.conceptById.get(id);
-                    const point = coords.get(id);
+                    const entity = display.entityById.get(id);
+                    // On the full map a group is a box, so its description opens just under its name.
+                    const box = focus ? undefined : display.containers.find((b) => b.id === id);
+                    const point = box?.center ?? coords.get(id);
                     if (!entity || !point || !(hasInlineDescription(entity) || writingNodes.has(id))) return null;
-                    const p = gesture.position(id, point);
+                    const center = gesture.position(id, point);
+                    const p = box
+                      ? { x: center.x, y: center.y - box.height / 2 + groupHeader(box).topPad - 34 }
+                      : center;
                     const x = cam.x + p.x * cam.k;
                     const y = cam.y + p.y * cam.k;
                     const outsideBy = Math.max(

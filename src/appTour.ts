@@ -103,7 +103,7 @@ export const steps: TourStep[] = [
   {
     scene: "keys-node",
     title: "One key, one action",
-    text: "Click a node to select it, then use these keys to work on it right on the grid.",
+    text: "Click a node or group to select it, then use these keys to work on it right on the grid.",
   },
   {
     scene: "keys-save",

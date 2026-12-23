@@ -26,6 +26,9 @@ export const InlineNodeTitleInput = memo(function InlineNodeTitleInput({
   mode = "create",
   font,
   ink,
+  width = 192,
+  fontSize: fixedFontSize,
+  align = "center",
   onCommit,
   onCancel,
 }: {
@@ -35,6 +38,10 @@ export const InlineNodeTitleInput = memo(function InlineNodeTitleInput({
   mode?: InlineTitleMode;
   font: MapFontId;
   ink: string;
+  width?: number;
+  /** Size of the name being replaced; by default the text shrinks to fit a node. */
+  fontSize?: number;
+  align?: "center" | "left";
   onCommit: (draft: string) => void;
   onCancel?: () => void;
 }) {
@@ -83,13 +90,13 @@ export const InlineNodeTitleInput = memo(function InlineNodeTitleInput({
   );
 
   const displayForSize = draft || fallback;
-  const fontSize = Math.max(12, labelSize(displayForSize, 19, font));
+  const fontSize = fixedFontSize ?? Math.max(12, labelSize(displayForSize, 19, font));
 
   return (
     <foreignObject
-      x={-96}
+      x={-width / 2}
       y={-24}
-      width={192}
+      width={width}
       height={48}
       style={{ overflow: "visible" }}
     >
@@ -122,8 +129,9 @@ export const InlineNodeTitleInput = memo(function InlineNodeTitleInput({
             fontWeight: 700,
             color: ink,
             caretColor: ink,
+            textAlign: align,
           }}
-          className="w-full border-0 bg-transparent p-0 text-center leading-tight outline-none placeholder:text-current placeholder:opacity-45"
+          className="w-full border-0 bg-transparent p-0 leading-tight outline-none placeholder:text-current placeholder:opacity-45"
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={handleKeyDown}
           onKeyUp={stopCanvasEvent}

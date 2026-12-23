@@ -6,6 +6,15 @@ Make sure to maintain the README.
 
 With every change, check `README.md` and update it if the change affects documented setup, usage, configuration, architecture, or behavior.
 
+## Nodes and groups stay in step
+
+A group is a node that contains other nodes. Nodes and groups must have the same features and behaviors. Their only difference is appearance: a group is drawn as a box around the nodes it contains, while a node stands alone or sits inside a group.
+
+- Whenever you add or change a feature, behavior, or appearance for a node, make the same change for groups, and the other way around, in the same piece of work. This covers keyboard shortcuts, clicks and double-clicks, buttons, inline editing, descriptions, colors, and contrast.
+- Check top-level groups, nested groups, and single nodes before you call the work done.
+- Selection is stored differently: a selected node is `chosen`, while a selected group is `tag` set to `"@" + id`. In `src/Graph.tsx`, use `copyId` (from `selectedEntityId`) for anything that acts on "the selected node or group". Code that reads only `chosen` or `model.conceptById` silently skips groups.
+- They are also drawn separately: nodes come from `display.concepts`, and groups come from `display.containers`.
+
 ## Testing in isolation
 
 Several agents may work in separate Git worktrees at the same time. These things are shared unless you separate them:

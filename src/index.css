@@ -162,6 +162,94 @@
   }
 }
 
+@layer components {
+  /* Live WYSIWYG Markdown editor surface (TipTap / ProseMirror).
+     Mirrors src/components/Markdown.tsx so editing matches the Folio reading view. */
+  .rich-markdown-prose {
+    @apply min-h-[inherit] cursor-text font-serif text-sm leading-normal text-ink outline-none [overflow-wrap:anywhere];
+  }
+  .rich-markdown-prose[aria-disabled="true"] {
+    @apply cursor-not-allowed;
+  }
+  .rich-markdown-prose[data-empty="true"]::before {
+    content: attr(data-placeholder);
+    @apply pointer-events-none float-left h-0 font-sans text-sm text-muted/75;
+  }
+  .rich-markdown-prose > * + * {
+    @apply mt-2;
+  }
+  .rich-markdown-prose p {
+    @apply m-0 leading-normal;
+  }
+  .rich-markdown-prose h1 {
+    @apply m-0 mt-3 first:mt-0 font-serif text-lg leading-snug font-semibold text-ink;
+  }
+  .rich-markdown-prose h2 {
+    @apply m-0 mt-2.5 first:mt-0 font-serif text-base leading-snug font-semibold text-ink;
+  }
+  .rich-markdown-prose h3 {
+    @apply m-0 mt-2 first:mt-0 font-sans text-sm leading-snug font-semibold text-accent;
+  }
+  .rich-markdown-prose h4,
+  .rich-markdown-prose h5,
+  .rich-markdown-prose h6 {
+    @apply m-0 mt-2 first:mt-0 font-sans text-xs leading-snug font-semibold tracking-[0.04em] text-muted uppercase;
+  }
+  .rich-markdown-prose strong {
+    @apply font-semibold text-ink;
+  }
+  .rich-markdown-prose em {
+    @apply italic;
+  }
+  .rich-markdown-prose s,
+  .rich-markdown-prose del {
+    @apply text-muted line-through;
+  }
+  .rich-markdown-prose :not(pre) > code {
+    @apply rounded-sm border border-line/70 bg-surface px-1 py-0.5 font-mono text-[0.84em] text-accent;
+  }
+  .rich-markdown-prose pre {
+    @apply m-0 overflow-x-auto rounded-control border border-line bg-surface px-3 py-2 font-mono text-xs leading-relaxed text-ink;
+  }
+  .rich-markdown-prose pre code {
+    @apply border-0 bg-transparent p-0 font-mono text-inherit;
+  }
+  .rich-markdown-prose blockquote {
+    @apply m-0 space-y-1.5 rounded-r-control border-l-2 border-accent/60 bg-accent/6 py-1.5 pr-2.5 pl-3 text-muted;
+  }
+  .rich-markdown-prose ul {
+    @apply m-0 list-disc space-y-1 pl-5 marker:text-accent/80;
+  }
+  .rich-markdown-prose ol {
+    @apply m-0 list-decimal space-y-1 pl-5 marker:font-mono marker:text-xs marker:text-accent/80;
+  }
+  .rich-markdown-prose li {
+    @apply leading-normal;
+  }
+  .rich-markdown-prose li > p {
+    @apply m-0;
+  }
+  .rich-markdown-prose li > ul,
+  .rich-markdown-prose li > ol {
+    @apply mt-1;
+  }
+  .rich-markdown-prose a {
+    @apply text-accent underline decoration-accent/45 underline-offset-2;
+  }
+  .rich-markdown-prose hr {
+    @apply my-2.5 border-0 border-t border-line;
+  }
+  .rich-markdown-prose img.ProseMirror-separator {
+    @apply m-0! inline! size-0! border-0!;
+  }
+  .rich-markdown-prose.ProseMirror-hideselection * {
+    caret-color: transparent;
+  }
+  .rich-markdown-prose.ProseMirror-hideselection *::selection {
+    @apply bg-transparent;
+  }
+}
+
 @layer utilities {
   /* Visually hidden but still read by screen readers (same as Tailwind's sr-only). */
   .srOnly {

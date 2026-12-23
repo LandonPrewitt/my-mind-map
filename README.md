@@ -12,7 +12,7 @@ The animated examples let you pick out words, try different arrow directions and
 2. Double-click empty space on the grid to create a node. Type a name and press Enter. Use the pencil to edit its properties or turn it into a group. The symbol beside its name shows whether it is a Concept or a Thing.
 3. In **Questions**, choose **+**, type one question and select **Add question**. Write a short answer and choose **Mark answered**. Add other questions as they occur to you.
 4. Expand a question to work directly with its text. Highlight a phrase in the question or answer and choose **Node**. Repeat for the other ideas and examples. Highlight the words that connect them and choose **Link**.
-5. Select the question to see its nodes on the map. Add definitions under **Undefined nodes** or edit a node later. You can also save definitions before answering. Node definitions and group descriptions support Markdown (headings, emphasis, lists, code, blockquotes and links), with a preview button in the editor.
+5. Select the question to see its nodes on the map. Add definitions under **Undefined nodes** or edit a node later. You can also save definitions before answering. Node definitions and group descriptions use a live rich-text Markdown editor (headings, emphasis, strikethrough, lists, code, blockquotes, and links) with a formatting toolbar that highlights active styles and an optional raw-Markdown source toggle.
 6. Try **Add relationship**, navigate the grid, then use **Find path** to trace the shortest chain between two nodes. Finish by trying an interactive visual.
 
 ### Map controls

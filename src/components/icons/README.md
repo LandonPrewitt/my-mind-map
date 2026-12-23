@@ -45,9 +45,9 @@ without a ref, an icon animates when the pointer is over the icon itself.
 
 ## Current set
 
-Lucide Animated: arrow-left, arrow-right, book-text, check, chevron-down, chevron-left,
+Lucide Animated: arrow-left, arrow-right, bold, book-text, check, chevron-down, chevron-left,
 chevron-right, chevron-up, circle-help, compass, copy, expand, eye, eye-off, folder-plus,
-graduation-cap, grip-vertical, layers, link, loader-circle, locate, maximize,
+graduation-cap, grip-vertical, italic, layers, link, loader-circle, locate, maximize,
 message-circle-plus, minimize, moon, panel-right-open, play, plus, redo, refresh-cw, route, search,
 settings, shrink, sliders-horizontal, square-pen, sun, undo, x.
 
@@ -55,4 +55,5 @@ UseAnimations (no Lucide Animated equivalent): trash (`trash2`), zoom-in (`zoomI
 zoom-out (`zoomOut`).
 
 Static Lucide drawings animated by hand in the same form, because neither library has them:
-book-open, list, panel-right-close.
+book-open, code, heading, list, list-ordered, panel-right-close, square-code, strikethrough,
+text-quote.

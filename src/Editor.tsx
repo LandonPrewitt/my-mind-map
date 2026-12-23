@@ -25,7 +25,7 @@ import {
 } from "./MediaControls";
 import { VisualsEditor } from "./visuals/VisualsEditor";
 import { cn } from "./lib/cn";
-import { Markdown } from "./components/Markdown";
+import { RichMarkdownEditor } from "./components/RichMarkdownEditor";
 import { Button } from "./components/ui/Button";
 import { useConfirm } from "./components/ui/ConfirmDialog";
 import { Dialog } from "./components/ui/Dialog";
@@ -38,7 +38,7 @@ import { ArrowRightIcon } from "./components/icons/arrow-right";
 import { CheckIcon } from "./components/icons/check";
 import { ChevronsLeftRightIcon } from "./components/icons/chevrons-left-right";
 import { CircleHelpIcon } from "./components/icons/circle-help";
-import { EyeIcon } from "./components/icons/eye";
+import { CodeIcon } from "./components/icons/code";
 import { FilePenLineIcon } from "./components/icons/file-pen-line";
 import { FolderPlusIcon } from "./components/icons/folder-plus";
 import { Link2Icon } from "./components/icons/link-2";
@@ -177,7 +177,7 @@ function Field({
   );
 }
 
-/** A Markdown-capable textarea with an instant icon-only Edit / Preview toggle. */
+/** A live rich-text Markdown editor with an optional raw-Markdown source toggle. */
 function MarkdownField({
   label,
   value,
@@ -195,10 +195,8 @@ function MarkdownField({
   extra?: ReactNode;
   tourTarget?: boolean;
 }) {
-  const [preview, setPreview] = useState(false);
+  const [sourceMode, setSourceMode] = useState(false);
   const labelId = useId();
-  const hasContent = value.trim().length > 0;
-  const showingPreview = preview && hasContent;
 
   return (
     <Field
@@ -209,48 +207,52 @@ function MarkdownField({
         <div className="flex items-center gap-1.5">
           {extra}
           <IconButton
-            icon={showingPreview ? SquarePenIcon : EyeIcon}
-            label={showingPreview ? "Edit Markdown" : "Preview Markdown"}
-            pressed={showingPreview}
-            disabled={!hasContent}
+            icon={sourceMode ? SquarePenIcon : CodeIcon}
+            label={sourceMode ? "Rich Markdown editor" : "Raw Markdown source"}
+            pressed={sourceMode}
             variant="ghost"
             size="sm"
             className="size-6"
             iconSize={14}
-            onClick={() => setPreview((p) => !p)}
+            onClick={() => setSourceMode((m) => !m)}
           />
         </div>
       }
     >
       <AnimatePresence mode="wait" initial={false}>
-        {showingPreview ? (
+        {sourceMode ? (
           <motion.div
-            key="preview"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-            {...(tourTarget ? { "data-tour-editor-definition": "" } : {})}
-            className="min-h-[104px] rounded-lg border border-line bg-canvas px-3 py-2.5 font-serif text-sm leading-normal text-ink"
-          >
-            <Markdown source={value} />
-          </motion.div>
-        ) : (
-          <motion.div
-            key="edit"
+            key="source"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
           >
             <textarea
-              className={textareaClass}
+              className={cn(textareaClass, "font-mono text-xs leading-relaxed")}
               rows={rows}
               aria-labelledby={labelId}
               value={value}
               {...(tourTarget ? { "data-tour-editor-definition": "" } : {})}
               onChange={(e) => onChange(e.target.value)}
               placeholder={placeholder}
+            />
+          </motion.div>
+        ) : (
+          <motion.div
+            key="rich"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <RichMarkdownEditor
+              value={value}
+              onChange={onChange}
+              placeholder={placeholder}
+              rows={rows}
+              ariaLabelledBy={labelId}
+              tourTarget={tourTarget}
             />
           </motion.div>
         )}

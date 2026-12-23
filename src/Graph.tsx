@@ -2834,39 +2834,50 @@ export default function Graph({
           onClick={() => onChangeAutoFocus(!autoFocus)}
         />
         <IconButton icon={MaximizeIcon} label="Show the whole map" variant="ghost" tooltipSide="bottom" onClick={() => overview()} />
-        <IconButton
-          icon={packed ? ExpandIcon : ShrinkIcon}
-          label={packed ? "Unpack groups" : "Pack groups"}
-          tooltip={packed
-            ? "Unpack groups: return every group to its own place"
-            : "Pack groups: gather the groups close together (moving is paused while packed)"}
-          variant="ghost" tooltipSide="bottom"
-          pressed={packed}
-          onClick={togglePack}
-        />
-        <AnimatePresence mode="popLayout" initial={false}>
-          {canKeepPacked && (
-            <motion.span
-              key="keep-packed-layout"
-              className="inline-flex"
-              initial={{ opacity: 0, scale: 0.85 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.85 }}
-              transition={{ duration: 0.18 }}
-            >
-              <IconButton
-                icon={CheckIcon}
-                label="Keep packed layout"
-                tooltip="Keep packed layout: save this arrangement and resume moving"
-                variant="ghost"
-                tooltipSide="bottom"
-                className="text-accent"
-                disabled={busy}
-                onClick={() => void keepPackedLayout()}
-              />
-            </motion.span>
+        {/* While packed, the solid checkmark joins the pack button as one split button. */}
+        <span
+          role="group"
+          aria-label="Packed layout"
+          className={cn(
+            "inline-flex rounded-control ring-1 transition-shadow duration-200",
+            canKeepPacked ? "ring-accent/60" : "ring-transparent",
           )}
-        </AnimatePresence>
+        >
+          <IconButton
+            icon={packed ? ExpandIcon : ShrinkIcon}
+            label={packed ? "Unpack groups" : "Pack groups"}
+            tooltip={packed
+              ? "Unpack groups: return every group to its own place"
+              : "Pack groups: gather the groups close together (moving is paused while packed)"}
+            variant="ghost" tooltipSide="bottom"
+            pressed={packed}
+            className={cn(canKeepPacked && "rounded-r-none")}
+            onClick={togglePack}
+          />
+          <AnimatePresence initial={false}>
+            {canKeepPacked && (
+              <motion.span
+                key="keep-packed-layout"
+                className="inline-flex overflow-hidden rounded-r-control"
+                initial={{ opacity: 0, width: 0 }}
+                animate={{ opacity: 1, width: "auto" }}
+                exit={{ opacity: 0, width: 0 }}
+                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              >
+                <IconButton
+                  icon={CheckIcon}
+                  label="Keep packed layout"
+                  tooltip="Keep packed layout: save this arrangement and resume moving"
+                  variant="solid"
+                  tooltipSide="bottom"
+                  className="rounded-l-none focus-visible:-outline-offset-4 focus-visible:outline-on-accent"
+                  disabled={busy}
+                  onClick={() => void keepPackedLayout()}
+                />
+              </motion.span>
+            )}
+          </AnimatePresence>
+        </span>
         <AnimatePresence mode="popLayout" initial={false}>
           {contextAction && (
             <motion.span

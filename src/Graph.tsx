@@ -411,6 +411,7 @@ export default function Graph({
   const [focus, isolate] = useState("");
   const [group, setGroup] = useState(-1);
   const [query, search] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
   const [tag, setTag] = useState("");
   const [armed, arm] = useState("");
   const [hover, peek] = useState("");
@@ -760,6 +761,38 @@ export default function Graph({
     hasInlineDescription(model.entityById.get(chosen))
       ? chosen
       : "";
+
+  useEffect(() => {
+    if (searchOpen) searchInput.current?.focus();
+  }, [searchOpen]);
+
+  useEffect(() => {
+    function onSearchShortcut(e: KeyboardEvent) {
+      if (e.defaultPrevented || e.isComposing || gesture.drag.current || hasOpenModalDialog()) return;
+      if (
+        e.key === "/" &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !isEditableEventTarget(e.target)
+      ) {
+        e.preventDefault();
+        if (searchOpen) searchInput.current?.focus();
+        else setSearchOpen(true);
+        return;
+      }
+      if (
+        searchOpen &&
+        e.key === "Escape" &&
+        !document.querySelector('[aria-modal="true"], [role="dialog"], [role="listbox"], [role="combobox"][aria-expanded="true"]')
+      ) {
+        e.preventDefault();
+        setSearchOpen(false);
+      }
+    }
+    window.addEventListener("keydown", onSearchShortcut);
+    return () => window.removeEventListener("keydown", onSearchShortcut);
+  }, [gesture.drag, searchOpen]);
 
   useEffect(() => {
     function onTogglePanelShortcut(e: KeyboardEvent) {
@@ -2591,72 +2624,26 @@ export default function Graph({
   const stillDeps = [questionsOpen, panelOpen, clipboard, onCopyNode, model, layout, bundle, canEdit, busy, moves, persist, userState, onUpdateUserState, saved, storageMode, autoFocus, onChangeAutoFocus, expanded, onChangeExpanded, connectionView, largeVisual, chosen, focus, group, query, tag, armed, pathMode, pathFrom, pathTo, pathDirectedOnly, editorMode, openRelations, connectionFilter, onlySelected, preview, tree, confirm, panelKey, accent, last];
   const mapControls = useMemo(() => (
     <>
-      <div className="pointer-events-auto col-span-full row-start-3 @[600px]:row-start-2 mx-auto flex w-full max-w-[540px] items-center gap-2 @[960px]:col-span-1 @[960px]:col-start-2 @[960px]:row-start-1">
-        <div className="relative min-w-0 flex-1 rounded-xl bg-surface shadow-raised">
-          <SearchIcon
-            size={18}
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted"
+      <div className={cn(toolCluster, "pointer-events-auto col-start-1 row-start-2 max-w-full flex-wrap justify-between @max-[330px]:gap-0 @max-[330px]:[&_button]:size-7 @[600px]:col-start-2 @[600px]:row-start-1 @[600px]:justify-self-end")} role="group" aria-label="Map controls">
+        <div className="relative">
+          <IconButton
+            icon={SearchIcon}
+            label={searchOpen ? "Hide search" : "Search and filter"}
+            tooltip={searchOpen ? "Hide search (/)" : "Search and filter (/)"}
+            aria-expanded={searchOpen}
+            aria-keyshortcuts="/"
+            variant="ghost"
+            tooltipSide="bottom"
+            pressed={searchOpen}
+            onClick={() => setSearchOpen((open) => !open)}
           />
-          <Combobox
-            ref={searchInput}
-            aria-label="Search nodes and groups"
-            placeholder={pathMode ? (!pathFrom ? "Start" : "Destination") : "Search or #tag"}
-            value={query}
-            onChange={search}
-            filter={false}
-            autoHighlight
-            limit={searchLimit}
-            emptyMessage="No match found."
-            options={
-              query
-                ? matches.map((c) => ({
-                    value: c.id,
-                    label: c.name,
-                    hint: lowerQuery.startsWith("#")
-                      ? (tags[c.id] ?? [])
-                          .map((t) => formatTag(t, model))
-                          .filter((t) => t.startsWith(lowerQuery))
-                          .join(" ")
-                      : c.kind === "group" ? "Group" : c.groupName,
-                  }))
-                : []
-            }
-            onSelect={({ value }) => {
-              search("");
-              if (pathMode) pick(value);
-              else exploreNode(value);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") search("");
-            }}
-            className={cn("m-0 block h-10 w-full cursor-text rounded-xl pl-9 text-base", query && "pr-9")}
-            listClassName="max-h-[55vh] max-w-[calc(100vw-16px)]"
-          />
-          {query && (
-            <IconButton icon={XIcon} label="Clear search" size="sm" variant="ghost"
-              className="absolute top-1.5 right-1.5"
-              onClick={() => { search(""); searchInput.current?.focus(); }} />
+          {!searchOpen && (query.trim() !== "" || connectionFilter !== "all") && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0.5 right-0.5 size-2 rounded-full bg-accent"
+            />
           )}
         </div>
-        <Select<ConnectionFilter>
-          aria-label="Filter connections"
-          size="lg"
-          className="w-32 max-w-[44%] text-sm shadow-raised"
-          value={connectionFilter}
-          options={[
-            { value: "all", label: "All links" },
-            { value: "concept", label: "Concepts" },
-            { value: "thing", label: "Things" },
-          ]}
-          onChange={(next) => {
-            setConnectionFilter(next);
-            peek("");
-            if (focus) frame([...neighborhood(filterConnections(layout, next), focus).values()], 0, true);
-          }}
-        />
-      </div>
-      <div className={cn(toolCluster, "pointer-events-auto col-start-1 row-start-2 max-w-full flex-wrap justify-between @max-[330px]:gap-0 @max-[330px]:[&_button]:size-7 @[600px]:col-start-2 @[600px]:row-start-1 @[600px]:justify-self-end @[960px]:col-start-3")} role="group" aria-label="Map controls">
         {canEdit && (
           <IconButton
             icon={PlusIcon}
@@ -2764,8 +2751,95 @@ export default function Graph({
           onClick={() => setPanelOpen((open) => !open)}
         />
       </div>
+      <AnimatePresence initial={false}>
+        {searchOpen && (
+          <motion.div
+            key="map-search"
+            initial={{ opacity: 0, y: -6, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6, scale: 0.98 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            style={{ transformOrigin: "top right" }}
+            className="pointer-events-auto col-span-full row-start-3 @[600px]:row-start-2 flex w-full items-center gap-2 @[600px]:max-w-[440px] @[600px]:justify-self-end"
+          >
+            <div className="relative min-w-0 flex-1 rounded-xl bg-surface shadow-raised">
+              <SearchIcon
+                size={18}
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted"
+              />
+              <Combobox
+                ref={searchInput}
+                aria-label="Search nodes and groups"
+                placeholder={pathMode ? (!pathFrom ? "Start" : "Destination") : "Search or #tag"}
+                value={query}
+                onChange={search}
+                filter={false}
+                autoHighlight
+                limit={searchLimit}
+                emptyMessage="No match found."
+                options={
+                  query
+                    ? matches.map((c) => ({
+                        value: c.id,
+                        label: c.name,
+                        hint: lowerQuery.startsWith("#")
+                          ? (tags[c.id] ?? [])
+                              .map((t) => formatTag(t, model))
+                              .filter((t) => t.startsWith(lowerQuery))
+                              .join(" ")
+                          : c.kind === "group" ? "Group" : c.groupName,
+                      }))
+                    : []
+                }
+                onSelect={({ value }) => {
+                  search("");
+                  if (pathMode) pick(value);
+                  else {
+                    exploreNode(value);
+                    setSearchOpen(false);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (query) search("");
+                    else setSearchOpen(false);
+                  }
+                }}
+                className={cn("m-0 block h-10 w-full cursor-text rounded-xl pl-9 text-base", query && "pr-9")}
+                listClassName="max-h-[55vh] max-w-[calc(100vw-16px)]"
+              />
+              {query && (
+                <IconButton icon={XIcon} label="Clear search" size="sm" variant="ghost"
+                  className="absolute top-1.5 right-1.5"
+                  onClick={() => { search(""); searchInput.current?.focus(); }} />
+              )}
+            </div>
+            <Select<ConnectionFilter>
+              aria-label="Filter connections"
+              size="lg"
+              placement="bottom-end"
+              className="w-32 max-w-[44%] shrink-0 text-sm shadow-raised"
+              listClassName="max-w-[calc(100vw-16px)]"
+              value={connectionFilter}
+              options={[
+                { value: "all", label: "All links" },
+                { value: "concept", label: "Concepts" },
+                { value: "thing", label: "Things" },
+              ]}
+              onChange={(next) => {
+                setConnectionFilter(next);
+                peek("");
+                if (focus) frame([...neighborhood(filterConnections(layout, next), focus).values()], 0, true);
+              }}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </>
-  ), [...stillDeps, packed, appearance, onChangeAppearance]);
+  ), [...stillDeps, searchOpen, packed, appearance, onChangeAppearance]);
   const pathBar = useMemo(() => (
     <>
       <AnimatePresence initial={false}>
@@ -3071,8 +3145,8 @@ export default function Graph({
         }
       >
         <div className="@container relative flex min-w-0 min-h-0 flex-col bg-canvas max-[881px]:col-start-1 max-[881px]:row-start-3">
-          <div className="pointer-events-none z-10 shrink-0 p-2 pb-0 @[600px]:absolute @[600px]:inset-x-3.5 @[600px]:top-3.5 @[600px]:p-0">
-            <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-1.5 @[600px]:grid-cols-[1fr_auto] @[600px]:gap-2 @[960px]:grid-cols-[minmax(260px,1fr)_minmax(0,540px)_minmax(max-content,1fr)]">
+          <div className="pointer-events-none z-10 shrink-0 p-2 @[600px]:absolute @[600px]:inset-x-3.5 @[600px]:top-3.5 @[600px]:p-0">
+            <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-1.5 @[600px]:grid-cols-[1fr_auto] @[600px]:gap-2">
               <div className="col-start-1 row-start-1 flex flex-wrap gap-1 @[600px]:gap-2 [&>*]:pointer-events-auto">
                 <div className={toolCluster} role="group" aria-label="Questions pane">
                   <div className="relative">

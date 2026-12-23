@@ -11,6 +11,8 @@ import { Button } from "./components/ui/Button";
 import { Dialog } from "./components/ui/Dialog";
 import { IconButton } from "./components/ui/IconButton";
 import { steps, tourHint } from "./appTour";
+import { isShortcutScene } from "./gridShortcuts";
+import { ShortcutPractice } from "./ShortcutPractice";
 import { TourIllustration } from "./TourIllustration";
 
 interface TourProps {
@@ -130,12 +132,15 @@ export function AppTour({ index, small, setSmall, disk, editable, questionsOpen,
     if (index && !small) next.current?.focus({ preventScroll: true });
   }, [index, small]);
 
+  // These steps teach keys rather than one control, so they sit in a corner and leave the map free to try them on.
+  const practice = isShortcutScene(step.scene);
+
   const heading = (
     <div className="flex items-center gap-2 font-sans text-sm font-semibold text-accent">
       <motion.span key={index} animate={{ rotate: [0, 68, -16, 0] }} transition={{ duration: .8 }}>
         <CompassIcon size={18} aria-hidden="true" />
       </motion.span>
-      {index && !target && !last ? "Example tour" : "App tour"}
+      {index && !target && !last && !practice ? "Example tour" : "App tour"}
       <span className="ml-auto text-xs font-medium text-muted tabular-nums">{index + 1} of {steps.length}</span>
       {!!index && <IconButton label="Minimize tour" icon={MinimizeIcon} variant="ghost" size="sm" onClick={() => setSmall(true)} />}
     </div>
@@ -150,7 +155,9 @@ export function AppTour({ index, small, setSmall, disk, editable, questionsOpen,
       </div>
       <div aria-live="polite" aria-atomic="true">
         <motion.div key={step.title} initial={{ opacity: 0, y: 10, rotate: -1.5 }} animate={{ opacity: 1, y: 0, rotate: 0 }} transition={{ type: "spring", stiffness: 360, damping: 26 }}>
-          <TourIllustration scene={step.scene} />
+          {isShortcutScene(step.scene)
+            ? <ShortcutPractice scene={step.scene} editable={editable} />
+            : <TourIllustration scene={step.scene} />}
           <h2 className="mt-4 font-serif text-2xl max-[880px]:mt-2 max-[880px]:text-xl leading-tight tracking-tight">{index === 0 && editable ? "Start with a mind map" : hint?.title ?? step.title}</h2>
           <p className="mt-2 text-[15px] leading-relaxed text-muted max-[880px]:text-sm">
             {hint?.text ?? step.text}
@@ -193,6 +200,7 @@ export function AppTour({ index, small, setSmall, disk, editable, questionsOpen,
       )}
       <div ref={refs.setFloating} className="z-350 w-[min(356px,100vw-24px)]"
         style={target ? { ...floatingStyles, visibility: isPositioned && !offscreen ? "visible" : "hidden" }
+          : practice ? { position: "fixed", left: 24, bottom: 24, maxHeight: "calc(100dvh - 48px)" }
           : { position: "fixed", top: "50%", left: "50%", transform: "translate(-50%, -50%)", maxHeight: "calc(100dvh - 24px)" }}>
         {target && <div aria-hidden="true" ref={pointer} style={pointerStyle}
           className="absolute size-3.5 rotate-45 border border-accent bg-accent" />}
@@ -201,7 +209,7 @@ export function AppTour({ index, small, setSmall, disk, editable, questionsOpen,
           aria-label="App tour" className="relative max-h-[inherit] overflow-auto rounded-2xl border border-line bg-surface p-4 shadow-popover max-[880px]:p-3"
           onKeyDown={event => {
             event.stopPropagation();
-            if (event.key === "Escape") onClose();
+            if (event.key === "Escape" && !event.defaultPrevented) onClose();
             if (event.target instanceof HTMLInputElement) return;
             if (event.key === "ArrowRight") next.current?.click();
             if (event.key === "ArrowLeft") onStep(index - 1);

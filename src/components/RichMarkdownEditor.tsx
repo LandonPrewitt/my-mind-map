@@ -14,6 +14,7 @@ import {
   useDefinitionFontSize,
 } from "../engine/definitionFontSize";
 import { cn } from "../lib/cn";
+import { isMac } from "../lib/platform";
 import { sanitizeMarkdownUrl } from "../lib/markdown";
 import {
   parseRichMarkdown,
@@ -72,10 +73,6 @@ interface ToolbarItem {
   /** Runs the command on the editor. */
   run: (editor: Editor) => void;
 }
-
-const isMac =
-  typeof navigator !== "undefined" &&
-  /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
 
 function formatShortcut(keys: FormatKey[]): string {
   if (isMac) {

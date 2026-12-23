@@ -101,6 +101,31 @@ export const steps: TourStep[] = [
     targets: ["fit"],
   },
   {
+    scene: "keys-node",
+    title: "One key, one action",
+    text: "Click a node to select it, then use these keys to work on it right on the grid.",
+  },
+  {
+    scene: "keys-save",
+    title: "Save without the mouse",
+    text: "Use these keys when you finish typing. While renaming a node, Esc keeps the old name instead.",
+  },
+  {
+    scene: "keys-view",
+    title: "Find your way around",
+    text: "Jump to a node, make more room for the map, or move through it without the mouse.",
+  },
+  {
+    scene: "keys-edit",
+    title: "Copy, paste and undo",
+    text: "Reuse a node or a whole group, and take back a move you did not mean to make.",
+  },
+  {
+    scene: "keys-mouse",
+    title: "Hold a key while you use the mouse",
+    text: "Select a node first, then hold Shift and click another to connect them. The other two change how dragging works.",
+  },
+  {
     scene: "path",
     title: "Take the shortest path",
     text: "Choose Find path, then pick two nodes. Try Follow arrows only to see how the route changes.",

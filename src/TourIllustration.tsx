@@ -1,8 +1,9 @@
 ﻿import { motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
+import type { ShortcutScene } from "./gridShortcuts";
 
 export type Scene = "node" | "together" | "map" | "ask" | "pieces" | "link" | "define" | "answer" |
-  "properties" | "sources" | "direction" | "navigate" | "path" | "visual";
+  "properties" | "sources" | "direction" | "navigate" | "path" | "visual" | ShortcutScene;
 
 const mint = "#98efd2", gold = "#ffd281", paper = "#f2fbff", night = "#123746";
 

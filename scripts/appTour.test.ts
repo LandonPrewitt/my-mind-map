@@ -1,3 +1,8 @@
+import { shouldTriggerInlineRename } from "../src/engine/inlineTitle";
+import { shouldSaveInlineDescription, shouldTriggerExpandDescription } from "../src/engine/nodeExpansion";
+import { DETAILS_PANEL_SHORTCUT_KEY, shouldToggleDetailsPanel } from "../src/engine/panelState";
+import { shouldTriggerBackspaceDelete, type ShortcutKeyEvent } from "../src/engine/selection";
+import { gridShortcuts, type ShortcutScene } from "../src/gridShortcuts";
 import { defaultPreferences } from "../src/storage/api";
 import { PreferencesSchema } from "../src/schema";
 ﻿import assert from "node:assert/strict";
@@ -5,10 +10,31 @@ import { afterQuestionSave, rememberTourShown, shouldShowTour, steps, tourHint }
 
 assert.deepEqual(steps.map(step => step.scene), [
   "map", "node", "properties", "sources", "ask", "answer", "pieces", "link",
-  "together", "define", "direction", "navigate", "path", "visual",
+  "together", "define", "direction", "navigate",
+  "keys-node", "keys-save", "keys-view", "keys-edit", "keys-mouse", "path", "visual",
 ]);
 assert.deepEqual(steps.filter(step => step.questions).map(step => step.scene),
   ["ask", "answer", "pieces", "link", "together", "define"]);
+
+// Every shortcut the tour teaches must be one the grid really responds to.
+const press = (scene: ShortcutScene, event: ShortcutKeyEvent) =>
+  gridShortcuts[scene].filter(shortcut => shortcut.matches(event)).map(shortcut => shortcut.does);
+const ready = { isDragging: false, hasModal: false, isEditableTarget: false };
+assert.ok(shouldTriggerExpandDescription({ key: "e" }, { ...ready, canExpand: true }));
+assert.equal(press("keys-node", { key: "e" }).length, 1);
+assert.ok(shouldTriggerInlineRename({ key: "F2" }, { ...ready, canRename: true }));
+assert.equal(press("keys-node", { key: "F2" }).length, 1);
+assert.ok(shouldTriggerBackspaceDelete({ key: "Backspace" }, { ...ready, canDelete: true }));
+assert.equal(press("keys-node", { key: "Backspace" }).length, 1);
+assert.ok(shouldSaveInlineDescription({ key: "Escape" }));
+assert.equal(press("keys-save", { key: "Escape" }).length, 1);
+assert.ok(shouldToggleDetailsPanel({ key: DETAILS_PANEL_SHORTCUT_KEY }, ready));
+assert.equal(press("keys-view", { key: DETAILS_PANEL_SHORTCUT_KEY }).length, 1);
+// Undo and redo differ only by Shift, and plain letters never count as Ctrl shortcuts.
+assert.deepEqual(press("keys-edit", { key: "z", ctrlKey: true }), ["Undo a move"]);
+assert.deepEqual(press("keys-edit", { key: "Z", ctrlKey: true, shiftKey: true }), ["Redo a move"]);
+assert.deepEqual(press("keys-edit", { key: "c" }), []);
+assert.equal(press("keys-mouse", { key: "Shift" }).length, 2);
 
 // Advancing without opening the editor should teach a new idea at a new target.
 const nodeSteps = steps.filter(step => step.scene === "properties" || step.scene === "sources");

@@ -20,13 +20,10 @@ import {
   shouldSaveInlineDescription,
 } from "./engine/nodeExpansion";
 import { cn } from "./lib/cn";
+import { isMac } from "./lib/platform";
 import { contrast } from "./NodeFace";
 import type { Point } from "./schema";
 import type { NodeStyle } from "./schema/appearance";
-
-const isMac =
-  typeof navigator !== "undefined" &&
-  /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
 
 const saveShortcutTooltip = isMac ? "Save (Esc or ⌘↵)" : "Save (Esc or Ctrl+Enter)";
 

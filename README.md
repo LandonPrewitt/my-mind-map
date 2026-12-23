@@ -8,6 +8,8 @@ The app tour opens automatically on first use only. Closing the app mid-tour cou
 
 The animated examples let you pick out words, try different arrow directions and move Earth around the Sun. Use **Minimize tour** while you work, then **Resume tour** to pick up where you left off. Each tip appears beside the highlighted control. The tour opens relevant questions and scrolls to the field it describes. The tour follows your device's reduced-motion preference.
 
+Five steps teach the grid's keyboard shortcuts: working on a node, saving, finding your way around, copying and undoing, and keys you hold while using the mouse. Press a key to light it up in the tour, or click the map first to use it for real.
+
 1. Choose **New mind map**, name the topic and press Enter. Outside the tour, **More options** lets you customize the folder, group and starter node.
 2. Double-click empty space on the grid or choose **+** in the map toolbar to create a node without opening the side panel. Type its name directly on the node and press Enter or Escape (or click away) to save, or leave it empty to default to "New node". Use the pencil to edit its properties or turn it into a group. The symbol beside its name shows whether it is a Concept or a Thing.
 3. In **Questions**, choose **+**, type one question and select **Add question**. Write a short answer and choose **Mark answered**. Add other questions as they occur to you.

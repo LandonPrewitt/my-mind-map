@@ -164,3 +164,58 @@ test("Markdown component renders safe HTML, external links, and conditional drop
   assert.match(headingHtml, /<h3[^>]*>Heading<\/h3>/);
   assert.doesNotMatch(headingHtml, /first-letter:uppercase/);
 });
+
+test("parses safe <u> underline tags, nested formatting, and rejects attributes", () => {
+  const blocks = parseMarkdown(
+    "<u>underlined</u>, <U>upper</U>, <u>**bold** and *italic*</u>, **<u>both</u>**, <u>code `</u>` inside</u>",
+  );
+  assert.equal(blocks.length, 1);
+  assert.equal(blocks[0]?.type, "paragraph");
+  if (blocks[0]?.type === "paragraph") {
+    const underlines = blocks[0].children.filter((n) => n.type === "underline");
+    assert.equal(underlines.length, 4);
+    assert.deepEqual(underlines[0], {
+      type: "underline",
+      children: [{ type: "text", value: "underlined" }],
+    });
+    assert.deepEqual(underlines[2], {
+      type: "underline",
+      children: [
+        { type: "strong", children: [{ type: "text", value: "bold" }] },
+        { type: "text", value: " and " },
+        { type: "em", children: [{ type: "text", value: "italic" }] },
+      ],
+    });
+    assert.deepEqual(underlines[3], {
+      type: "underline",
+      children: [
+        { type: "text", value: "code " },
+        { type: "code", value: "</u>" },
+        { type: "text", value: " inside" },
+      ],
+    });
+    const boldWithUnderline = blocks[0].children.find((n) => n.type === "strong");
+    assert.deepEqual(boldWithUnderline, {
+      type: "strong",
+      children: [{ type: "underline", children: [{ type: "text", value: "both" }] }],
+    });
+  }
+
+  // Plain text stripping removes <u> and </u> cleanly
+  assert.equal(
+    markdownToPlainText("Key <u>concept</u> with <u>**bold**</u> text."),
+    "Key concept with bold text.",
+  );
+
+  // Safe rendering produces <u>, while attributed tags are escaped as literal text (no XSS)
+  const html = renderToStaticMarkup(
+    createElement(Markdown, {
+      source: '<u>safe</u> <u onclick="alert(1)">unsafe</u> <u></u> <u>unclosed',
+    }),
+  );
+  assert.match(html, /<u class="[^"]*underline[^"]*">safe<\/u>/);
+  assert.doesNotMatch(html, /<u[^>]*onclick/i);
+  assert.match(html, /&lt;u onclick=&quot;alert\(1\)&quot;&gt;unsafe&lt;\/u&gt;/);
+  assert.match(html, /&lt;u&gt;&lt;\/u&gt;/);
+  assert.match(html, /&lt;u&gt;unclosed/);
+});

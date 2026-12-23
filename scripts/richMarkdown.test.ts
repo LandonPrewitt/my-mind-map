@@ -18,8 +18,8 @@ test("empty and whitespace-only strings serialize to empty string", () => {
   assert.equal(serializeRichMarkdown({ type: "doc", content: [{ type: "paragraph" }] }), "");
 });
 
-test("round-trips inline formatting (bold, italic, strikethrough, code, links)", () => {
-  const md = "Use **bold**, *italic*, ~~old~~, `inline_code`, and [docs](https://example.com/guide).";
+test("round-trips inline formatting (bold, italic, underline, strikethrough, code, links)", () => {
+  const md = "Use **bold**, *italic*, <u>underlined</u>, ~~old~~, `inline_code`, and [docs](https://example.com/guide).";
   const out = roundTrip(md);
   assert.equal(out, md);
 
@@ -31,6 +31,7 @@ test("round-trips inline formatting (bold, italic, strikethrough, code, links)",
     const types = blocks[0].children.map((n) => n.type);
     assert.ok(types.includes("strong"));
     assert.ok(types.includes("em"));
+    assert.ok(types.includes("underline"));
     assert.ok(types.includes("del"));
     assert.ok(types.includes("code"));
     assert.ok(types.includes("link"));
@@ -193,5 +194,44 @@ test("toggles block formats (heading, lists, blockquote, code block) and reports
   } finally {
     editor.destroy();
   }
+});
+
+test("toggles underline mark, combines with other marks, and ignores attributed <u> tags", () => {
+  const editor = new Editor({
+    element: null,
+    extensions: richMarkdownExtensions,
+    content: parseRichMarkdown("Hello world"),
+  });
+  try {
+    editor.commands.selectAll();
+    assert.equal(editor.isActive("underline"), false);
+
+    editor.commands.toggleUnderline();
+    assert.equal(editor.isActive("underline"), true);
+    assert.equal(serializeRichMarkdown(editor.getJSON()), "<u>Hello world</u>");
+
+    editor.commands.toggleBold();
+    const combined = serializeRichMarkdown(editor.getJSON());
+    assert.ok(
+      combined === "**<u>Hello world</u>**" || combined === "<u>**Hello world**</u>",
+      `unexpected combined markdown: ${combined}`,
+    );
+    assert.equal(markdownToPlainText(combined), "Hello world");
+
+    editor.commands.toggleBold();
+    editor.commands.toggleUnderline();
+    assert.equal(editor.isActive("underline"), false);
+    assert.equal(serializeRichMarkdown(editor.getJSON()), "Hello world");
+  } finally {
+    editor.destroy();
+  }
+
+  // Attributed <u> HTML must not produce an underline mark
+  const parsed = parseRichMarkdown('<u onclick="alert(1)">nope</u>');
+  const paragraph = parsed.content?.[0];
+  const hasUnderlineMark = (paragraph?.content ?? []).some((n) =>
+    n.marks?.some((m) => m.type === "underline"),
+  );
+  assert.equal(hasUnderlineMark, false);
 });
 

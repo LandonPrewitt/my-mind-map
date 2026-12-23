@@ -204,6 +204,9 @@
   .rich-markdown-prose em {
     @apply italic;
   }
+  .rich-markdown-prose u {
+    @apply underline decoration-current/65 underline-offset-2;
+  }
   .rich-markdown-prose s,
   .rich-markdown-prose del {
     @apply text-muted line-through;

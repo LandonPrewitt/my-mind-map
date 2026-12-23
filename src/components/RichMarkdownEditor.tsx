@@ -36,6 +36,7 @@ import { StrikethroughIcon } from "./icons/strikethrough";
 import { TextQuoteIcon } from "./icons/text-quote";
 import { TrashIcon } from "./icons/trash";
 import type { AnimatedIcon } from "./icons/types";
+import { UnderlineIcon } from "./icons/underline";
 import { UndoIcon } from "./icons/undo";
 import { XIcon } from "./icons/x";
 import { IconButton } from "./ui/IconButton";
@@ -280,6 +281,16 @@ export function RichMarkdownEditor({
             openLinkEditorRef.current();
             return true;
           }
+          if (
+            (event.metaKey || event.ctrlKey) &&
+            !event.altKey &&
+            !event.shiftKey &&
+            event.key.toLowerCase() === "u"
+          ) {
+            // Prevent browser View Source even if underline cannot toggle (e.g. in a code block).
+            event.preventDefault();
+            return false;
+          }
           return false;
         },
         clipboardTextSerializer: (slice, view) => {
@@ -393,6 +404,17 @@ export function RichMarkdownEditor({
           canRun: (ed) => ed.can().toggleItalic(),
           run: (ed) => {
             chainFocus(ed).toggleItalic().run();
+          },
+        },
+        {
+          id: "underline",
+          label: "Underline",
+          icon: UnderlineIcon,
+          keys: ["Mod", "U"],
+          isActive: (ed) => ed.isActive("underline"),
+          canRun: (ed) => ed.can().toggleUnderline(),
+          run: (ed) => {
+            chainFocus(ed).toggleUnderline().run();
           },
         },
         {
@@ -558,8 +580,8 @@ export function RichMarkdownEditor({
         aria-label="Formatting"
         onKeyDown={handleToolbarKeyDown}
         className={cn(
-          "flex items-center overflow-x-auto border-b border-line/70 bg-surface/55 [scrollbar-width:none]",
-          compact ? "gap-px px-1 py-0.5" : "gap-0.5 px-1.5 py-1",
+          "flex flex-wrap items-center border-b border-line/70 bg-surface/55",
+          compact ? "gap-x-px gap-y-0.5 px-1 py-0.5" : "gap-0.5 px-1.5 py-1",
         )}
       >
         {toolbarGroups.map((group, groupIndex) => (
@@ -614,7 +636,7 @@ export function RichMarkdownEditor({
           <span
             role="separator"
             aria-orientation="vertical"
-            className="mr-0.5 h-4 w-px shrink-0 bg-line/80"
+            className={cn("mr-0.5 w-px shrink-0 bg-line/80", compact ? "h-3.5" : "h-4")}
           />
           <IconButton
             data-format-id="fontSizeDown"
@@ -625,8 +647,8 @@ export function RichMarkdownEditor({
             size="sm"
             disabled={!canDecreaseFontSize}
             tabIndex={activeTabStopId === "fontSizeDown" ? 0 : -1}
-            iconSize={15}
-            className="size-7 rounded-md"
+            iconSize={compact ? 14 : 15}
+            className={compact ? "size-6 rounded" : "size-7 rounded-md"}
             onMouseDown={(e) => e.preventDefault()}
             onClick={decreaseFontSize}
           />
@@ -650,7 +672,8 @@ export function RichMarkdownEditor({
               onMouseDown={(e) => e.preventDefault()}
               onClick={resetFontSize}
               className={cn(
-                "inline-flex h-7 min-w-[26px] items-center justify-center rounded-md px-1 font-mono text-[11px] tabular-nums transition select-none",
+                "inline-flex min-w-[26px] items-center justify-center px-1 font-mono text-[11px] tabular-nums transition select-none",
+                compact ? "h-6 rounded" : "h-7 rounded-md",
                 "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
                 isDefaultFontSize
                   ? "cursor-default text-muted/75"
@@ -669,8 +692,8 @@ export function RichMarkdownEditor({
             size="sm"
             disabled={!canIncreaseFontSize}
             tabIndex={activeTabStopId === "fontSizeUp" ? 0 : -1}
-            iconSize={15}
-            className="size-7 rounded-md"
+            iconSize={compact ? 14 : 15}
+            className={compact ? "size-6 rounded" : "size-7 rounded-md"}
             onMouseDown={(e) => e.preventDefault()}
             onClick={increaseFontSize}
           />

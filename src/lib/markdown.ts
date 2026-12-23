@@ -4,6 +4,7 @@ export type MarkdownInline =
   | { type: "code"; value: string }
   | { type: "strong"; children: MarkdownInline[] }
   | { type: "em"; children: MarkdownInline[] }
+  | { type: "underline"; children: MarkdownInline[] }
   | { type: "del"; children: MarkdownInline[] }
   | { type: "link"; href: string; title?: string; children: MarkdownInline[] };
 
@@ -373,6 +374,19 @@ function parseInline(input: string, depth: number): MarkdownInline[] {
 
     // 3. Angle-bracket autolink: <https://...> or <mailto:...>
     if (ch === "<") {
+      // 3a. Safe inline underline tag: <u>...</u> (no attributes allowed)
+      if (/^<u>/i.test(input.slice(i))) {
+        const closeIdx = findClosingUnderlineTag(input, i + 3);
+        if (closeIdx !== -1) {
+          const inner = input.slice(i + 3, closeIdx);
+          if (inner) {
+            nodes.push({ type: "underline", children: parseInline(inner, depth + 1) });
+            i = closeIdx + 4;
+            continue;
+          }
+        }
+      }
+
       const closeIdx = input.indexOf(">", i + 1);
       if (closeIdx !== -1) {
         const candidate = input.slice(i + 1, closeIdx);
@@ -496,6 +510,45 @@ function findClosingTicks(input: string, from: number, count: number): number {
     } else {
       i++;
     }
+  }
+  return -1;
+}
+
+function findClosingUnderlineTag(input: string, from: number): number {
+  let i = from;
+  let nesting = 1;
+  while (i < input.length) {
+    const ch = input[i]!;
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (ch === "`") {
+      let ticks = 0;
+      while (i + ticks < input.length && input[i + ticks] === "`") ticks++;
+      const close = findClosingTicks(input, i + ticks, ticks);
+      if (close !== -1) {
+        i = close + ticks;
+        continue;
+      }
+      i += ticks;
+      continue;
+    }
+    if (ch === "<") {
+      const slice = input.slice(i);
+      if (/^<u>/i.test(slice)) {
+        nesting++;
+        i += 3;
+        continue;
+      }
+      if (/^<\/u>/i.test(slice)) {
+        nesting--;
+        if (nesting === 0) return i;
+        i += 4;
+        continue;
+      }
+    }
+    i++;
   }
   return -1;
 }
@@ -696,6 +749,7 @@ function inlinesToPlainText(nodes: MarkdownInline[]): string {
           return " ";
         case "strong":
         case "em":
+        case "underline":
         case "del":
         case "link":
           return inlinesToPlainText(node.children);

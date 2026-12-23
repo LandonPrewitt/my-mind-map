@@ -6,12 +6,12 @@ import { sanitizeMarkdownUrl } from "./markdown";
 /**
  * Shared TipTap extensions for the live Markdown editor.
  * Supports all Markdown constructs rendered by `src/components/Markdown.tsx`:
- * headings, paragraphs, hard breaks, bold, italic, strikethrough, inline code,
- * fenced code blocks, blockquotes, bullet/ordered lists, horizontal rules, and links.
+ * headings, paragraphs, hard breaks, bold, italic, underline, strikethrough,
+ * inline code, fenced code blocks, blockquotes, bullet/ordered lists,
+ * horizontal rules, and links.
  */
 export const richMarkdownExtensions: Extensions = [
   StarterKit.configure({
-    underline: false,
     heading: { levels: [1, 2, 3, 4, 5, 6] },
     link: {
       openOnClick: false,

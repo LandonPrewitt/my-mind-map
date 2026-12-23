@@ -97,6 +97,12 @@ function renderInlines(nodes: MarkdownInline[], keyPrefix: string): ReactNode[] 
             {renderInlines(node.children, key)}
           </em>
         );
+      case "underline":
+        return (
+          <u key={key} className="underline decoration-current/65 underline-offset-2">
+            {renderInlines(node.children, key)}
+          </u>
+        );
       case "del":
         return (
           <del key={key} className="text-muted line-through">

@@ -52,12 +52,18 @@ function assertMoved(after: typeof model, ids: string[], delta: Point) {
   }
 }
 
-test("the box selects what it fully covers, drawn from any corner", () => {
+test("the box selects what it at least half covers, drawn from any corner", () => {
   const [p, q] = around("d", "e");
   assert.deepEqual(itemsInBox(model, p, q).sort(), ["d", "e"]);
   assert.deepEqual(itemsInBox(model, q, p).sort(), ["d", "e"]);
   assert.deepEqual(itemsInBox(model, { x: q.x, y: p.y }, { x: p.x, y: q.y }).sort(), ["d", "e"]);
-  assert.deepEqual(itemsInBox(model, p, { x: q.x - 5, y: q.y }), []);
+  assert.deepEqual(itemsInBox(model, p, { x: q.x - 5, y: q.y }).sort(), ["d", "e"]);
+  // Half of the area counts, not half of each side.
+  const { center, halfW, halfH } = model.boundsById.get("d")!;
+  const corner = { x: center.x - halfW, y: center.y - halfH };
+  assert.deepEqual(itemsInBox(model, corner, { x: center.x, y: center.y + halfH }), ["d"]);
+  assert.deepEqual(itemsInBox(model, corner, { x: center.x - 1, y: center.y + halfH }), []);
+  assert.deepEqual(itemsInBox(model, corner, { x: center.x + halfW * 0.3, y: center.y + halfH * 0.3 }), []);
   assert.deepEqual(itemsInBox(model, { x: 5000, y: 0 }, { x: 5000, y: 0 }), []);
 });
 
@@ -65,6 +71,10 @@ test("a covered group stands for its contents, and a partly covered group leaves
   assert.deepEqual(itemsInBox(model, ...around("top", "d")).sort(), ["d", "top"]);
   assert.deepEqual(itemsInBox(model, ...around("inner")), ["inner"]);
   assert.deepEqual(itemsInBox(model, ...around("a", "b")).sort(), ["a", "b"]);
+  const { center, halfW, halfH } = model.boundsById.get("top")!;
+  const left = center.x - halfW - 1, y = center.y - halfH - 1, bottom = center.y + halfH + 1;
+  assert.deepEqual(itemsInBox(model, { x: left, y }, { x: center.x + 1, y: bottom }), ["top"]);
+  assert.ok(!itemsInBox(model, { x: left, y }, { x: center.x - 5, y: bottom }).includes("top"));
   assert.deepEqual(outermost(model, ["a", "inner", "top", "c", "d"]), ["top", "d"]);
 });
 
@@ -109,6 +119,15 @@ test("dropping several items onto a node or group puts them all in it without ov
   }
   // A selected group can never be dropped inside itself.
   assert.equal(moveEntity(bundle, model, ["top", "d"], "inner", { x: 0, y: 0 }), bundle);
+});
+
+test("a box that starts inside a group never selects that group or the ones around it", () => {
+  const far = { x: 5000, y: 5000 }, back = { x: -5000, y: -5000 };
+  const inTop = around("inner", "c")[0], inInner = around("a", "b")[0];
+  // Everything beyond the starting group can still be selected, including nested groups and other groups.
+  assert.deepEqual(itemsInBox(model, inTop, far).sort(), ["c", "d", "e", "inner", "other"]);
+  assert.deepEqual(itemsInBox(model, inInner, far).sort(), ["a", "b", "c", "d", "e", "other"]);
+  assert.deepEqual(itemsInBox(model, back, far).sort(), ["d", "e", "other", "top"]);
 });
 
 /** Runs the real gesture code with stand-in pointer events and a clock the test controls. */

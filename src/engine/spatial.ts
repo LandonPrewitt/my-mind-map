@@ -47,12 +47,19 @@ export function outermost(model: GraphModel, ids: string[]) {
   });
 }
 
-/** The outermost nodes and groups that lie completely inside the box between two corners. */
-export function itemsInBox(model: GraphModel, a: Point, b: Point) {
-  const inside = [...model.boundsById].filter(([, { center, halfW, halfH }]) =>
-    center.x - halfW >= Math.min(a.x, b.x) && center.x + halfW <= Math.max(a.x, b.x) &&
-    center.y - halfH >= Math.min(a.y, b.y) && center.y + halfH <= Math.max(a.y, b.y));
-  return outermost(model, inside.map(([id]) => id));
+/**
+ * The outermost nodes and groups with at least half their area inside the box dragged from `start` to `end`.
+ * A box that starts inside a group never selects that group, only things in it or elsewhere.
+ */
+export function itemsInBox(model: GraphModel, start: Point, end: Point) {
+  const covered = [...model.boundsById].filter(([id, { center, halfW, halfH }]) => {
+    if (!model.conceptById.has(id) && Math.abs(start.x - center.x) <= halfW && Math.abs(start.y - center.y) <= halfH)
+      return false;
+    const w = Math.min(Math.max(start.x, end.x), center.x + halfW) - Math.max(Math.min(start.x, end.x), center.x - halfW);
+    const h = Math.min(Math.max(start.y, end.y), center.y + halfH) - Math.max(Math.min(start.y, end.y), center.y - halfH);
+    return w > 0 && h > 0 && w * h >= 2 * halfW * halfH;
+  });
+  return outermost(model, covered.map(([id]) => id));
 }
 
 /** Group and subgroup IDs that stay undimmed for the current highlighted items. */

@@ -18,6 +18,13 @@ import {
   shouldToggleDetailsPanel,
   writeDetailsPanelOpen,
 } from "./engine/panelState";
+import {
+  hasInlineDescription,
+  pruneExpandedNodes,
+  shouldTriggerExpandDescription,
+  toggleExpandedNode,
+} from "./engine/nodeExpansion";
+import { InlineDescriptionCard, NodeExpandButton } from "./InlineNodeDescription";
 import { copyNode, pasteNode, type NodeClipboard } from "./engine/clipboard";
 import { CopyIcon } from "./components/icons/copy";
 import { Button } from "./components/ui/Button";
@@ -25,6 +32,7 @@ import { noMoves, recordMove, restoreMove, type Moves, type Direction } from "./
 import { AnimatePresence, motion } from "motion/react";
 import {
   Fragment,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -413,6 +421,23 @@ export default function Graph({
   const [selectedQuestionId, setSelectedQuestionId] = useState(initialQuestion?.id ?? "");
   const [editorMode, setEditorMode] = useState<EditorMode>(null);
   const [panelOpen, setPanelOpen] = useState(() => readDetailsPanelOpen());
+  const [expandedNodes, setExpandedNodes] = useState<string[]>([]);
+  const expandedNodeSet = useMemo(() => new Set(expandedNodes), [expandedNodes]);
+  const toggleNodeDescription = useCallback((id: string) => {
+    setExpandedNodes((prev) => toggleExpandedNode(prev, id));
+  }, []);
+  const clearHover = useCallback(() => peek(""), []);
+
+  useEffect(() => {
+    setExpandedNodes([]);
+  }, [model.subject.slug]);
+
+  useEffect(() => {
+    setExpandedNodes((prev) => {
+      const next = pruneExpandedNodes(prev, model.entityById);
+      return next === prev ? prev : [...next];
+    });
+  }, [model.entityById]);
 
   useEffect(() => {
     writeDetailsPanelOpen(panelOpen);
@@ -728,6 +753,14 @@ export default function Graph({
     }
   }
 
+  const expandTargetId =
+    !tag &&
+    chosen &&
+    (focus ? model.entityById.has(chosen) : model.conceptById.has(chosen)) &&
+    hasInlineDescription(model.entityById.get(chosen))
+      ? chosen
+      : "";
+
   useEffect(() => {
     function onTogglePanelShortcut(e: KeyboardEvent) {
       if (!shouldToggleDetailsPanel(e, {
@@ -743,10 +776,20 @@ export default function Graph({
   }, [gesture.drag]);
 
   useEffect(() => {
-    if (!canModifyMap && !canCopy) return;
     function shortcut(e: KeyboardEvent) {
       const isEditableTarget = isEditableEventTarget(e.target);
       const hasDialog = hasOpenModalDialog();
+      if (shouldTriggerExpandDescription(e, {
+        canExpand: !!expandTargetId,
+        isDragging: !!gesture.drag.current,
+        hasModal: hasDialog,
+        isEditableTarget,
+      })) {
+        e.preventDefault();
+        toggleNodeDescription(expandTargetId);
+        return;
+      }
+      if (!canModifyMap && !canCopy) return;
       if (shouldTriggerBackspaceDelete(e, {
         canDelete,
         isDragging: !!gesture.drag.current,
@@ -784,7 +827,7 @@ export default function Graph({
   });
 
   useEffect(() => {
-    if (!second || busy) return;
+    if ((!second && expandedNodes.length === 0) || busy) return;
     function onEscape(e: KeyboardEvent) {
       if (
         e.key !== "Escape" ||
@@ -795,11 +838,12 @@ export default function Graph({
       ) return;
       if (e.target instanceof Element && e.target.closest('[role="combobox"]') && query) return;
       e.preventDefault();
-      clearPair();
+      if (second) clearPair();
+      else setExpandedNodes([]);
     }
     window.addEventListener("keydown", onEscape);
     return () => window.removeEventListener("keydown", onEscape);
-  }, [second, busy, query]);
+  }, [second, expandedNodes.length, busy, query]);
   const { preview } = gesture;
   function bounds(id: string) {
     const b = display.boundsById.get(id);
@@ -1440,7 +1484,11 @@ export default function Graph({
     });
     observer.observe(el);
     const wheel = (e: WheelEvent) => {
-      if (e.target instanceof Element && e.target.closest("input, select, button")) return;
+      if (e.target instanceof Element) {
+        if (e.target.closest("input, select, button")) return;
+        const card = e.target.closest("[data-node-description]");
+        if (card && card.scrollHeight > card.clientHeight + 1) return;
+      }
       e.preventDefault();
       if (gesture.drag.current) return;
       const r = el.getBoundingClientRect();
@@ -3266,112 +3314,164 @@ export default function Graph({
                 </g>
               ) : null}
               {connections}
-              {(focus
-                ? [...display.entityById.values()]
-                : preview?.moving.size
-                  ? [...display.concepts].sort((a, b) => Number(preview.moving.has(a.id)) - Number(preview.moving.has(b.id)))
-                  : display.concepts
-              ).map((c) => {
-                const point = coords.get(c.id);
-                if (!point) return null;
-                const p = gesture.position(c.id, point);
-                const x = cam.x + p.x * cam.k;
-                const y = cam.y + p.y * cam.k;
-                const outsideBy = Math.max(
-                  Math.max(-x, x - size.w) - 111 * cam.k,
-                  Math.max(-y, y - size.h) - 34 * cam.k,
-                );
-                if (surface && outsideBy > overscan) return null;
-                const isPathEndpoint =
-                  pathMode &&
-                  (c.id === pathFrom ||
-                    c.id === pathTo ||
-                    (pathResult.kind === "found" &&
-                      (c.id === pathResult.startId ||
-                        c.id === pathResult.endId)));
-                const isOnPath = pathMode && pathNodeSet.has(c.id);
-                const isQuestionNode = questionHighlightOn && questionNodeSet.has(c.id);
-                const isNeighbor = neighbors.has(c.id);
-                const isGroupTarget = !!preview?.targetIsConcept && preview.target === c.id;
-                const isJustDissolved = morph?.dissolved === c.id;
-                const current = pathMode
-                  ? isPathEndpoint
-                  : tag
-                    ? display.matchesTag(tree, c.id, tag)
-                    : c.id === active || c.id === second;
-                const opacity = isGroupTarget
-                  ? 1
-                  : nodeOpacity({
-                      outside: outsideFilter(c.meaning, connectionFilter),
-                      pathMode,
-                      isOnPath,
-                      hasTag: !!tag,
-                      questionHighlight: questionHighlightOn,
-                      isQuestionNode,
-                      hasActive: !!active,
-                      current,
-                      isNeighbor,
-                    });
-                const dimmed = opacity < 1;
-                return (
-                  <g
-                    key={c.id}
-                    className={cn(
-                      focus || packMoving || preview?.moving.has(c.id) ? nodeClassStill : nodeClassMoving,
-                      dimmed && dimmedFilter,
-                    )}
-                    style={{ transform: `translate(${p.x}px, ${p.y}px)` }}
-                    onPointerEnter={() => peek(c.id)}
-                    onPointerLeave={() => peek("")}
-                    role="button"
-                    tabIndex={outsideBy > 0 ? -1 : 0}
-                    aria-hidden={outsideBy > 0 || undefined}
-                    aria-label={c.name}
-                    opacity={opacity}
-                    aria-pressed={!pathMode && !tag && (c.id === chosen || c.id === second)}
-                    data-concept={c.id}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        pick(c.id, e.shiftKey);
-                      }
-                    }}
-                  >
-                    {isGroupTarget && (
-                      <path
-                        aria-hidden="true"
-                        d={outline(266, 138, 17, appearance[c.meaning].shape)}
-                        fill="var(--mint)"
-                        fillOpacity={0.12}
-                        stroke="var(--mint)"
-                        strokeOpacity={0.95}
-                        strokeWidth={3 / cam.k}
-                        strokeDasharray="8 5"
-                        className="kg-group-cradle pointer-events-none"
-                      />
-                    )}
+              {(() => {
+                const rawNodes = focus ? [...display.entityById.values()] : display.concepts;
+                const expandedFirst = expandedNodes.length > 0
+                  ? [
+                      ...rawNodes.filter((c) => !expandedNodeSet.has(c.id)),
+                      ...expandedNodes
+                        .map((id) => rawNodes.find((c) => c.id === id))
+                        .filter((c): c is (typeof rawNodes)[number] => !!c),
+                    ]
+                  : rawNodes;
+                const orderedNodes = !focus && preview?.moving.size
+                  ? [...expandedFirst].sort(
+                      (a, b) => Number(preview.moving.has(a.id)) - Number(preview.moving.has(b.id)),
+                    )
+                  : expandedFirst;
+                return orderedNodes.map((c) => {
+                  const point = coords.get(c.id);
+                  if (!point) return null;
+                  const p = gesture.position(c.id, point);
+                  const x = cam.x + p.x * cam.k;
+                  const y = cam.y + p.y * cam.k;
+                  const outsideBy = Math.max(
+                    Math.max(-x, x - size.w) - 111 * cam.k,
+                    Math.max(-y, y - size.h) - 34 * cam.k,
+                  );
+                  if (surface && outsideBy > overscan) return null;
+                  const isExpanded = expandedNodeSet.has(c.id);
+                  const canExpand = hasInlineDescription(c);
+                  const isPathEndpoint =
+                    pathMode &&
+                    (c.id === pathFrom ||
+                      c.id === pathTo ||
+                      (pathResult.kind === "found" &&
+                        (c.id === pathResult.startId ||
+                          c.id === pathResult.endId)));
+                  const isOnPath = pathMode && pathNodeSet.has(c.id);
+                  const isQuestionNode = questionHighlightOn && questionNodeSet.has(c.id);
+                  const isNeighbor = neighbors.has(c.id);
+                  const isGroupTarget = !!preview?.targetIsConcept && preview.target === c.id;
+                  const isJustDissolved = morph?.dissolved === c.id;
+                  const current = pathMode
+                    ? isPathEndpoint
+                    : tag
+                      ? display.matchesTag(tree, c.id, tag)
+                      : c.id === active || c.id === second;
+                  const opacity = isGroupTarget || isExpanded
+                    ? 1
+                    : nodeOpacity({
+                        outside: outsideFilter(c.meaning, connectionFilter),
+                        pathMode,
+                        isOnPath,
+                        hasTag: !!tag,
+                        questionHighlight: questionHighlightOn,
+                        isQuestionNode,
+                        hasActive: !!active,
+                        current,
+                        isNeighbor,
+                      });
+                  const dimmed = opacity < 1;
+                  return (
                     <g
+                      key={c.id}
                       className={cn(
-                        isJustDissolved && "kg-morph-to-node",
-                        "transition-transform duration-200 ease-fluid motion-reduce:transition-none",
+                        focus || packMoving || preview?.moving.has(c.id) ? nodeClassStill : nodeClassMoving,
+                        dimmed && dimmedFilter,
                       )}
-                      style={{
-                        transformOrigin: "0 0",
-                        transform: isGroupTarget ? "scale(1.04)" : undefined,
+                      style={{ transform: `translate(${p.x}px, ${p.y}px)` }}
+                      onPointerEnter={() => peek(c.id)}
+                      onPointerLeave={() => peek("")}
+                      role="button"
+                      tabIndex={outsideBy > 0 ? -1 : 0}
+                      aria-hidden={outsideBy > 0 || undefined}
+                      aria-label={c.name}
+                      opacity={opacity}
+                      aria-pressed={!pathMode && !tag && (c.id === chosen || c.id === second)}
+                      data-concept={c.id}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          pick(c.id, e.shiftKey);
+                        }
                       }}
                     >
-                      <NodeFace style={appearance[c.meaning]} meaning={c.meaning} inherited={c.color}
-                        font={mapFont} prefix="map" name={c.name} current={current}
-                        highlighted={highlightNode(!!focus, isNeighbor, isOnPath) || isQuestionNode || isGroupTarget}
-                        unresolved={isUnresolvedNode({ kind: "kind" in c ? c.kind : "concept", definition: c.definition })}/>
+                      {isGroupTarget && (
+                        <path
+                          aria-hidden="true"
+                          d={outline(266, 138, 17, appearance[c.meaning].shape)}
+                          fill="var(--mint)"
+                          fillOpacity={0.12}
+                          stroke="var(--mint)"
+                          strokeOpacity={0.95}
+                          strokeWidth={3 / cam.k}
+                          strokeDasharray="8 5"
+                          className="kg-group-cradle pointer-events-none"
+                        />
+                      )}
+                      <g
+                        className={cn(
+                          isJustDissolved && "kg-morph-to-node",
+                          "transition-transform duration-200 ease-fluid motion-reduce:transition-none",
+                        )}
+                        style={{
+                          transformOrigin: "0 0",
+                          transform: isGroupTarget ? "scale(1.04)" : undefined,
+                        }}
+                      >
+                        <NodeFace style={appearance[c.meaning]} meaning={c.meaning} inherited={c.color}
+                          font={mapFont} prefix="map" name={c.name} current={current}
+                          highlighted={highlightNode(!!focus, isNeighbor, isOnPath) || isQuestionNode || isGroupTarget}
+                          unresolved={isUnresolvedNode({ kind: "kind" in c ? c.kind : "concept", definition: c.definition })}/>
+                        {canExpand && (
+                          <NodeExpandButton
+                            id={c.id}
+                            name={c.name}
+                            shape={appearance[c.meaning].shape}
+                            expanded={isExpanded}
+                            tabIndex={outsideBy > 0 ? -1 : 0}
+                            onToggle={toggleNodeDescription}
+                            onHoverStart={clearHover}
+                          />
+                        )}
+                      </g>
                     </g>
-                  </g>
-                );
-              })}
+                  );
+                });
+              })()}
+              <g data-expanded-descriptions>
+                <AnimatePresence>
+                  {expandedNodes.map((id) => {
+                    const entity = focus ? display.entityById.get(id) : display.conceptById.get(id);
+                    const point = coords.get(id);
+                    if (!entity || !point || !hasInlineDescription(entity)) return null;
+                    const p = gesture.position(id, point);
+                    const x = cam.x + p.x * cam.k;
+                    const y = cam.y + p.y * cam.k;
+                    const outsideBy = Math.max(
+                      Math.max(-x, x - size.w) - 160 * cam.k,
+                      Math.max(-y - 320 * cam.k, y - size.h) - 40 * cam.k,
+                    );
+                    if (surface && outsideBy > overscan) return null;
+                    return (
+                      <InlineDescriptionCard
+                        key={id}
+                        id={id}
+                        name={entity.name}
+                        definition={entity.definition!}
+                        color={entity.color}
+                        position={p}
+                        onHoverStart={clearHover}
+                      />
+                    );
+                  })}
+                </AnimatePresence>
+              </g>
             </g>
           </svg>
           <AnimatePresence>
-            {hovered && hoveredPoint && !preview && (
+            {hovered && hoveredPoint && !preview && !expandedNodeSet.has(hovered.id) && (
               <motion.div
                 ref={camera.tooltip}
                 key={hovered.id}

@@ -28,7 +28,12 @@ import {
 } from "./engine/nodeExpansion";
 import { InlineDescriptionCard, NodeExpandButton } from "./InlineNodeDescription";
 import { InlineNodeTitleInput } from "./InlineNodeTitleInput";
-import { nextDefaultNodeName, resolveNewNodeTitle } from "./engine/inlineTitle";
+import {
+  nextDefaultNodeName,
+  resolveNewNodeTitle,
+  shouldTriggerInlineRename,
+  type InlineTitleMode,
+} from "./engine/inlineTitle";
 import { copyNode, pasteNode, type NodeClipboard } from "./engine/clipboard";
 import { CopyIcon } from "./components/icons/copy";
 import { Button } from "./components/ui/Button";
@@ -429,7 +434,9 @@ export default function Graph({
   const [editorMode, setEditorMode] = useState<EditorMode>(null);
   const [inlineTitleEdit, setInlineTitleEdit] = useState<{
     id: string;
+    initialValue: string;
     fallback: string;
+    mode: InlineTitleMode;
   } | null>(null);
   const [panelOpen, setPanelOpen] = useState(() => readDetailsPanelOpen());
   const [expandedNodes, setExpandedNodes] = useState<string[]>([]);
@@ -795,6 +802,15 @@ export default function Graph({
     hasInlineDescription(model.entityById.get(chosen))
       ? chosen
       : "";
+  const renameTargetId =
+    canModifyMap &&
+    !pathMode &&
+    !inlineTitleEdit &&
+    !tag &&
+    chosen &&
+    (focus ? model.entityById.has(chosen) : model.conceptById.has(chosen))
+      ? chosen
+      : "";
 
   useEffect(() => {
     if (searchOpen) searchInput.current?.focus();
@@ -856,6 +872,16 @@ export default function Graph({
       })) {
         e.preventDefault();
         toggleNodeDescription(expandTargetId);
+        return;
+      }
+      if (shouldTriggerInlineRename(e, {
+        canRename: !!renameTargetId,
+        isDragging: !!gesture.drag.current,
+        hasModal: hasDialog,
+        isEditableTarget,
+      })) {
+        e.preventDefault();
+        startInlineTitleRename(renameTargetId);
         return;
       }
       if (!canModifyMap && !canCopy) return;
@@ -964,20 +990,38 @@ export default function Graph({
     const placed = placeNewNode(next, model, id, groupId, point);
     if ((await onSaveBundle(placed, noMoves)).ok) {
       selectEdited(id, false, options?.center ? placed.layout?.positions?.[id] : undefined);
-      setInlineTitleEdit({ id, fallback });
+      setInlineTitleEdit({ id, initialValue: "", fallback, mode: "create" });
     }
   }
 
-  async function commitInlineTitle(id: string, fallback: string, draft: string) {
-    setInlineTitleEdit((cur) => (cur?.id === id ? null : cur));
-    const nextName = resolveNewNodeTitle(draft, fallback);
-    if (nextName === fallback) {
-      onNodeSaved();
+  function startInlineTitleRename(id: string) {
+    const entity = model.entityById.get(id);
+    if (!entity || !canModifyMap) return;
+    setInlineTitleEdit({
+      id,
+      initialValue: entity.name,
+      fallback: entity.name,
+      mode: "rename",
+    });
+  }
+
+  async function commitInlineTitle(
+    edit: { id: string; fallback: string; mode: InlineTitleMode },
+    draft: string,
+  ) {
+    setInlineTitleEdit((cur) => (cur?.id === edit.id ? null : cur));
+    const nextName = resolveNewNodeTitle(draft, edit.fallback);
+    if (nextName === edit.fallback) {
+      if (edit.mode === "create") onNodeSaved();
       return;
     }
-    const nextBundle = updateEntityNameInBundle(bundle, id, nextName);
+    const nextBundle = updateEntityNameInBundle(bundle, edit.id, nextName);
     const res = await onSaveBundle(nextBundle);
     if (res.ok) onNodeSaved();
+  }
+
+  function cancelInlineTitle(id: string) {
+    setInlineTitleEdit((cur) => (cur?.id === id ? null : cur));
   }
 
   function spawnPointNear(linkedNodeIds: string[], targetGroupId: string): Point {
@@ -3383,7 +3427,12 @@ export default function Graph({
                 };
                 if (target && model.entityById.has(target)) {
                   emptyClicks.current = 0;
-                  open(target);
+                  const canRenameTarget =
+                    canModifyMap &&
+                    !pathMode &&
+                    (focus ? model.entityById.has(target) : model.conceptById.has(target));
+                  if (canRenameTarget) startInlineTitleRename(target);
+                  else open(target);
                 } else if (node?.hasAttribute("data-link"))
                   explain(Number(node.getAttribute("data-link")));
                 else if (node?.hasAttribute("data-concept"))
@@ -3595,7 +3644,9 @@ export default function Graph({
                         {isEditingTitle && inlineTitleEdit && (
                           <InlineNodeTitleInput
                             id={c.id}
+                            initialValue={inlineTitleEdit.initialValue}
                             fallback={inlineTitleEdit.fallback}
+                            mode={inlineTitleEdit.mode}
                             font={mapFont}
                             ink={
                               current || appearance[c.meaning].fill === "solid"
@@ -3603,8 +3654,9 @@ export default function Graph({
                                 : "var(--ink)"
                             }
                             onCommit={(draft) => {
-                              void commitInlineTitle(c.id, inlineTitleEdit.fallback, draft);
+                              void commitInlineTitle(inlineTitleEdit, draft);
                             }}
+                            onCancel={() => cancelInlineTitle(c.id)}
                           />
                         )}
                         {canExpand && (

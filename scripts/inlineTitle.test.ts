@@ -4,6 +4,7 @@ import {
   inlineTitleKeyAction,
   nextDefaultNodeName,
   resolveNewNodeTitle,
+  shouldTriggerInlineRename,
 } from "../src/engine/inlineTitle";
 import { updateEntityNameInBundle } from "../src/engine/mutations";
 import type { DatasetBundle } from "../src/schema";
@@ -25,15 +26,49 @@ test("resolveNewNodeTitle saves trimmed text or falls back to default name when 
   assert.equal(resolveNewNodeTitle("   ", "   "), "New node");
 });
 
-test("inlineTitleKeyAction commits on both Enter and Escape unless composing or already handled", () => {
+test("inlineTitleKeyAction commits on Enter and Escape in create mode, cancels on Escape in rename mode", () => {
   assert.equal(inlineTitleKeyAction({ key: "Enter" }), "commit");
   assert.equal(inlineTitleKeyAction({ key: "Escape" }), "commit");
-  assert.equal(inlineTitleKeyAction({ key: "Enter", isComposing: true }), null);
-  assert.equal(inlineTitleKeyAction({ key: "Escape", defaultPrevented: true }), null);
-  assert.equal(inlineTitleKeyAction({ key: "Backspace" }), null);
-  assert.equal(inlineTitleKeyAction({ key: "e" }), null);
-  assert.equal(inlineTitleKeyAction({ key: "]" }), null);
-  assert.equal(inlineTitleKeyAction({ key: "/" }), null);
+  assert.equal(inlineTitleKeyAction({ key: "Enter" }, "create"), "commit");
+  assert.equal(inlineTitleKeyAction({ key: "Escape" }, "create"), "commit");
+  assert.equal(inlineTitleKeyAction({ key: "Enter" }, "rename"), "commit");
+  assert.equal(inlineTitleKeyAction({ key: "Escape" }, "rename"), "cancel");
+  assert.equal(inlineTitleKeyAction({ key: "Enter", isComposing: true }, "rename"), null);
+  assert.equal(inlineTitleKeyAction({ key: "Escape", isComposing: true }, "rename"), null);
+  assert.equal(inlineTitleKeyAction({ key: "Escape", defaultPrevented: true }, "rename"), null);
+  assert.equal(inlineTitleKeyAction({ key: "Backspace" }, "rename"), null);
+  assert.equal(inlineTitleKeyAction({ key: "e" }, "rename"), null);
+  assert.equal(inlineTitleKeyAction({ key: "]" }, "rename"), null);
+  assert.equal(inlineTitleKeyAction({ key: "/" }, "rename"), null);
+});
+
+test("resolveNewNodeTitle keeps the previous title when rename input is cleared", () => {
+  assert.equal(resolveNewNodeTitle("  Self-Attention  ", "Attention"), "Self-Attention");
+  assert.equal(resolveNewNodeTitle("", "Attention"), "Attention");
+  assert.equal(resolveNewNodeTitle("   \t\n ", "Attention"), "Attention");
+});
+
+test("shouldTriggerInlineRename gates the F2 shortcut on selection and canvas state", () => {
+  const ready = {
+    canRename: true,
+    isDragging: false,
+    hasModal: false,
+    isEditableTarget: false,
+  };
+  assert.equal(shouldTriggerInlineRename({ key: "F2" }, ready), true);
+  assert.equal(shouldTriggerInlineRename({ key: "F2" }, { ...ready, canRename: false }), false);
+  assert.equal(shouldTriggerInlineRename({ key: "F2" }, { ...ready, isDragging: true }), false);
+  assert.equal(shouldTriggerInlineRename({ key: "F2" }, { ...ready, hasModal: true }), false);
+  assert.equal(shouldTriggerInlineRename({ key: "F2" }, { ...ready, isEditableTarget: true }), false);
+  assert.equal(shouldTriggerInlineRename({ key: "F2", repeat: true }, ready), false);
+  assert.equal(shouldTriggerInlineRename({ key: "F2", defaultPrevented: true }, ready), false);
+  assert.equal(shouldTriggerInlineRename({ key: "F2", isComposing: true }, ready), false);
+  assert.equal(shouldTriggerInlineRename({ key: "F2", ctrlKey: true }, ready), false);
+  assert.equal(shouldTriggerInlineRename({ key: "F2", metaKey: true }, ready), false);
+  assert.equal(shouldTriggerInlineRename({ key: "F2", altKey: true }, ready), false);
+  assert.equal(shouldTriggerInlineRename({ key: "F2", shiftKey: true }, ready), false);
+  assert.equal(shouldTriggerInlineRename({ key: "Enter" }, ready), false);
+  assert.equal(shouldTriggerInlineRename({ key: "e" }, ready), false);
 });
 
 test("updateEntityNameInBundle renames a concept or group while preserving other fields", () => {

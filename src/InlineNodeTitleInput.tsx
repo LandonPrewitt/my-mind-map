@@ -7,7 +7,10 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type SyntheticEvent,
 } from "react";
-import { inlineTitleKeyAction } from "./engine/inlineTitle";
+import {
+  inlineTitleKeyAction,
+  type InlineTitleMode,
+} from "./engine/inlineTitle";
 import { mapFonts } from "./mapFonts";
 import { labelSize } from "./NodeFace";
 import type { MapFontId } from "./schema/appearance";
@@ -18,46 +21,65 @@ const stopCanvasEvent = (e: SyntheticEvent) => {
 
 export const InlineNodeTitleInput = memo(function InlineNodeTitleInput({
   id,
+  initialValue = "",
   fallback,
+  mode = "create",
   font,
   ink,
   onCommit,
+  onCancel,
 }: {
   id: string;
+  initialValue?: string;
   fallback: string;
+  mode?: InlineTitleMode;
   font: MapFontId;
   ink: string;
   onCommit: (draft: string) => void;
+  onCancel?: () => void;
 }) {
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(initialValue);
   const inputRef = useRef<HTMLInputElement>(null);
-  const committedRef = useRef(false);
+  const finishedRef = useRef(false);
 
   useEffect(() => {
     const input = inputRef.current;
     if (!input) return;
     input.focus({ preventScroll: true });
+    if (initialValue) input.select();
   }, []);
 
   const commit = useCallback(
     (value: string) => {
-      if (committedRef.current) return;
-      committedRef.current = true;
+      if (finishedRef.current) return;
+      finishedRef.current = true;
       onCommit(value);
     },
     [onCommit],
   );
 
+  const cancel = useCallback(() => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    if (onCancel) onCancel();
+    else onCommit(fallback);
+  }, [fallback, onCancel, onCommit]);
+
   const handleKeyDown = useCallback(
     (e: ReactKeyboardEvent<HTMLInputElement>) => {
       e.stopPropagation();
-      if (inlineTitleKeyAction(e) === "commit") {
+      const action = inlineTitleKeyAction(e, mode);
+      if (action === "commit") {
         e.preventDefault();
         e.nativeEvent.stopPropagation();
         commit(e.currentTarget.value);
+      } else if (action === "cancel") {
+        e.preventDefault();
+        e.nativeEvent.stopPropagation();
+        cancel();
       }
     },
-    [commit],
+    [cancel, commit, mode],
   );
 
   const displayForSize = draft || fallback;
@@ -89,7 +111,7 @@ export const InlineNodeTitleInput = memo(function InlineNodeTitleInput({
           type="text"
           value={draft}
           placeholder={fallback}
-          aria-label="New node name"
+          aria-label={mode === "rename" ? "Edit node name" : "New node name"}
           data-inline-title-input={id}
           data-tour-node-name=""
           spellCheck={false}

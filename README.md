@@ -25,6 +25,7 @@ The animated examples let you pick out words, try different arrow directions and
 - On editable maps, select a node or group and click the trash icon in the map toolbar or press `Backspace` to delete it without opening the side panel.
 - Drag a node or group onto another node (top-level or nested) to turn the target into a group containing the dragged item. Whenever a group has no remaining items (by dragging, editing, deleting, or loading a map with an empty group), it automatically converts into an individual node (keeping its parent group if nested). Hold Shift while dragging to drop into open space.
 - Click the `+` button in a node's top-right corner, or press `E` with a node selected, to expand or collapse its Markdown description inline on the canvas without changing the side panel. Double-click an open inline description card on an editable map to edit it in place with the rich-text Markdown editor (`Ctrl/Cmd+Enter` saves, `Escape` cancels). Press `Escape` to collapse open inline descriptions.
+- Double-click an existing node on an editable map, or press `F2` with a node selected, to rename it directly on the canvas without opening the side panel (`Enter` or clicking away saves, `Escape` cancels).
 - On narrow screens, Questions shares the details area above the map. Open a linked node to see its details, or close Questions to return to the panel.
 - In **Q&A and notes**, the counts reflect your search. Opening a node centers it on the map, and opening a question reveals its card.
 

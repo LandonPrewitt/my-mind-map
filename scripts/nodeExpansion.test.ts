@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   canStartInlineEdit,
   expandButtonPosition,
+  expandDescriptionAction,
   hasInlineDescription,
   promoteExpandedNode,
   pruneExpandedNodes,
@@ -21,6 +22,20 @@ test("hasInlineDescription is true only when a non-whitespace definition exists"
   assert.equal(hasInlineDescription({ definition: null }), false);
   assert.equal(hasInlineDescription({ definition: "Low-Rank Adaptation" }), true);
   assert.equal(hasInlineDescription({ definition: "**Bold** _markdown_" }), true);
+});
+
+test("E writes a first description on an editable map and toggles an existing one", () => {
+  assert.equal(expandDescriptionAction({ definition: "Text" }, true), "toggle");
+  assert.equal(expandDescriptionAction({ definition: "Text" }, false), "toggle");
+  assert.equal(expandDescriptionAction({ definition: " " }, true), "write");
+  assert.equal(expandDescriptionAction({}, true), "write");
+  assert.equal(expandDescriptionAction({}, false), null);
+  assert.equal(expandDescriptionAction(undefined, true), null);
+});
+
+test("a card for a first description stays open while it is being written", () => {
+  const entities = new Map([["new", {}], ["other", {}]]);
+  assert.deepEqual(pruneExpandedNodes(["new", "other", "gone"], entities, new Set(["new", "gone"])), ["new"]);
 });
 
 test("Escape and Ctrl/Cmd+Enter save an inline description instead of discarding it", () => {

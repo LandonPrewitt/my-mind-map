@@ -20,6 +20,7 @@ import {
   writeDetailsPanelOpen,
 } from "./engine/panelState";
 import {
+  expandDescriptionAction,
   hasInlineDescription,
   promoteExpandedNode,
   pruneExpandedNodes,
@@ -444,6 +445,16 @@ export default function Graph({
   const toggleNodeDescription = useCallback((id: string) => {
     setExpandedNodes((prev) => toggleExpandedNode(prev, id));
   }, []);
+  // Nodes whose first description is being written; their cards open straight in the editor.
+  const [writingNodes, setWritingNodes] = useState<ReadonlySet<string>>(() => new Set());
+  const writeNodeDescription = useCallback((id: string) => {
+    setWritingNodes((prev) => new Set(prev).add(id));
+    setExpandedNodes((prev) => prev.includes(id) ? promoteExpandedNode(prev, id) : [...prev, id]);
+  }, []);
+  const closeEmptyDescription = useCallback((id: string) => {
+    setWritingNodes((prev) => new Set([...prev].filter((other) => other !== id)));
+    setExpandedNodes((prev) => prev.filter((other) => other !== id));
+  }, []);
   const promoteNodeDescription = useCallback((id: string) => {
     setExpandedNodes((prev) => promoteExpandedNode(prev, id));
   }, []);
@@ -451,13 +462,19 @@ export default function Graph({
 
   useEffect(() => {
     setExpandedNodes([]);
+    setWritingNodes(new Set());
     setInlineTitleEdit(null);
   }, [model.subject.slug]);
 
   useEffect(() => {
     setExpandedNodes((prev) => {
-      const next = pruneExpandedNodes(prev, model.entityById);
+      const next = pruneExpandedNodes(prev, model.entityById, writingNodes);
       return next === prev ? prev : [...next];
+    });
+    // Once a first description is saved, its card behaves like any other.
+    setWritingNodes((prev) => {
+      const next = [...prev].filter((id) => model.entityById.has(id) && !hasInlineDescription(model.entityById.get(id)));
+      return next.length === prev.size ? prev : new Set(next);
     });
   }, [model.entityById]);
 
@@ -795,13 +812,12 @@ export default function Graph({
     }
   }
 
-  const expandTargetId =
-    !tag &&
-    chosen &&
-    (focus ? model.entityById.has(chosen) : model.conceptById.has(chosen)) &&
-    hasInlineDescription(model.entityById.get(chosen))
-      ? chosen
-      : "";
+  const expandAction = !tag && chosen
+    ? expandDescriptionAction(
+        (focus ? model.entityById : model.conceptById).get(chosen),
+        canModifyMap && !pathMode && !inlineTitleEdit,
+      )
+    : null;
   const renameTargetId =
     canModifyMap &&
     !pathMode &&
@@ -865,13 +881,14 @@ export default function Graph({
       const isEditableTarget = isEditableEventTarget(e.target);
       const hasDialog = hasOpenModalDialog();
       if (shouldTriggerExpandDescription(e, {
-        canExpand: !!expandTargetId,
+        canExpand: !!expandAction,
         isDragging: !!gesture.drag.current,
         hasModal: hasDialog,
         isEditableTarget,
       })) {
         e.preventDefault();
-        toggleNodeDescription(expandTargetId);
+        if (expandAction === "write") writeNodeDescription(chosen);
+        else toggleNodeDescription(chosen);
         return;
       }
       if (shouldTriggerInlineRename(e, {
@@ -935,7 +952,10 @@ export default function Graph({
       if (e.target instanceof Element && e.target.closest('[role="combobox"]') && query) return;
       e.preventDefault();
       if (second) clearPair();
-      else setExpandedNodes([]);
+      else {
+        setExpandedNodes([]);
+        setWritingNodes(new Set());
+      }
     }
     window.addEventListener("keydown", onEscape);
     return () => window.removeEventListener("keydown", onEscape);
@@ -3693,7 +3713,7 @@ export default function Graph({
                   {expandedNodes.map((id) => {
                     const entity = focus ? display.entityById.get(id) : display.conceptById.get(id);
                     const point = coords.get(id);
-                    if (!entity || !point || !hasInlineDescription(entity)) return null;
+                    if (!entity || !point || !(hasInlineDescription(entity) || writingNodes.has(id))) return null;
                     const p = gesture.position(id, point);
                     const x = cam.x + p.x * cam.k;
                     const y = cam.y + p.y * cam.k;
@@ -3707,11 +3727,13 @@ export default function Graph({
                         key={id}
                         id={id}
                         name={entity.name}
-                        definition={entity.definition!}
+                        definition={entity.definition ?? ""}
                         color={entity.color}
                         position={p}
                         canEdit={canModifyMap}
+                        startInEditor={writingNodes.has(id)}
                         onEditStart={promoteNodeDescription}
+                        onEmptyClose={closeEmptyDescription}
                         onSaveDefinition={async (entityId, nextDefinition) => {
                           const nextBundle = updateEntityDefinitionInBundle(bundle, entityId, nextDefinition);
                           const res = await onSaveBundle(nextBundle);

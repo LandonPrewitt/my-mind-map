@@ -16,6 +16,7 @@ import { IconButton } from "./components/ui/IconButton";
 import {
   canStartInlineEdit,
   expandButtonPosition,
+  hasInlineDescription,
   shouldSaveInlineDescription,
 } from "./engine/nodeExpansion";
 import { cn } from "./lib/cn";
@@ -133,7 +134,9 @@ export const InlineDescriptionCard = memo(function InlineDescriptionCard({
   color,
   position,
   canEdit = false,
+  startInEditor = false,
   onEditStart,
+  onEmptyClose,
   onSaveDefinition,
   onHoverStart,
 }: {
@@ -143,14 +146,18 @@ export const InlineDescriptionCard = memo(function InlineDescriptionCard({
   color: string;
   position: Point;
   canEdit?: boolean;
+  /** Open straight into the editor, for a node that has no description yet. */
+  startInEditor?: boolean;
   onEditStart?: (id: string) => void;
+  /** Editing ended and there is still no description to show. */
+  onEmptyClose?: (id: string) => void;
   onSaveDefinition?: (
     id: string,
     definition: string,
   ) => Promise<{ ok: boolean; errors?: string[] }>;
   onHoverStart?: () => void;
 }) {
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(startInEditor);
   const [draft, setDraft] = useState(definition);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -176,17 +183,21 @@ export const InlineDescriptionCard = memo(function InlineDescriptionCard({
     [canEdit, onSaveDefinition, editing, definition, onEditStart, id],
   );
 
-  const handleCancel = useCallback(() => {
-    if (saving) return;
-    setEditing(false);
+  const closeEditor = useCallback(() => {
     setError("");
-  }, [saving]);
+    // With nothing to show, the whole card closes instead of switching to an empty view.
+    if (hasInlineDescription({ definition })) setEditing(false);
+    else onEmptyClose?.(id);
+  }, [definition, onEmptyClose, id]);
+
+  const handleCancel = useCallback(() => {
+    if (!saving) closeEditor();
+  }, [saving, closeEditor]);
 
   const handleSave = useCallback(async () => {
     if (saving || !onSaveDefinition) return;
     if (draft.trim() === definition.trim()) {
-      setEditing(false);
-      setError("");
+      closeEditor();
       return;
     }
     setSaving(true);
@@ -198,7 +209,7 @@ export const InlineDescriptionCard = memo(function InlineDescriptionCard({
     } else {
       setError(res.errors?.join(" ") || "Could not save description.");
     }
-  }, [saving, onSaveDefinition, draft, definition, id]);
+  }, [saving, onSaveDefinition, draft, definition, id, closeEditor]);
 
   const handleKeyDown = useCallback(
     (e: ReactKeyboardEvent<HTMLDivElement>) => {

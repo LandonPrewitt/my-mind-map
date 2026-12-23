@@ -46,15 +46,28 @@ export function shouldSaveInlineDescription(e: ShortcutKeyEvent): boolean {
   return (e.key === "Escape" && !modified) || (e.key === "Enter" && modified);
 }
 
-/** Drop ids that no longer exist or no longer have a description; preserve reference when unchanged. */
+/** What "E" does for a node: show or hide its description, or write one if it has none and the map is editable. */
+export function expandDescriptionAction(
+  entity: { definition?: string | null } | undefined,
+  canEdit: boolean,
+): "toggle" | "write" | null {
+  if (hasInlineDescription(entity)) return "toggle";
+  return entity && canEdit ? "write" : null;
+}
+
+/**
+ * Drop ids that no longer exist or no longer have a description, except existing nodes whose
+ * first description is being written; preserve reference when unchanged.
+ */
 export function pruneExpandedNodes(
   expandedIds: readonly string[],
   entities: ReadonlyMap<string, { definition?: string | null }>,
+  writing: ReadonlySet<string> = new Set(),
 ): readonly string[] {
   let changed = false;
   const next: string[] = [];
   for (const id of expandedIds) {
-    if (hasInlineDescription(entities.get(id))) {
+    if (hasInlineDescription(entities.get(id)) || (writing.has(id) && entities.has(id))) {
       next.push(id);
     } else {
       changed = true;

@@ -532,6 +532,53 @@ export function updateEntityDefinitionInBundle(
   return bundle;
 }
 
+/**
+ * Update only the display name of an existing concept, group, or subgroup,
+ * preserving all other fields, layout, and group membership.
+ */
+export function updateEntityNameInBundle(
+  bundle: DatasetBundle,
+  entityId: string,
+  name: string,
+): DatasetBundle {
+  const trimmed = name.trim();
+  if (!trimmed) return bundle;
+
+  const concept = bundle.concepts.concepts.find((c) => c.id === entityId);
+  if (concept) {
+    if (concept.name === trimmed) return bundle;
+    return updateConceptInBundle(bundle, entityId, {
+      meaning: concept.meaning,
+      name: trimmed,
+      aliases: concept.aliases,
+      groupId: concept.subgroupId ?? concept.groupId ?? "",
+      definition: concept.definition,
+      studyQuestion: concept.studyQuestion,
+      sources: concept.sources,
+      attachments: concept.attachments,
+      parentTags: concept.parentTags,
+    });
+  }
+
+  const groupEntry = groupTree(bundle.subject.groups).get(entityId);
+  if (groupEntry) {
+    const g = groupEntry.group;
+    if (g.name === trimmed) return bundle;
+    return updateGroupInBundle(bundle, entityId, {
+      meaning: g.meaning,
+      name: trimmed,
+      aliases: g.aliases ?? [],
+      definition: g.definition ?? "",
+      studyQuestion: g.studyQuestion,
+      sources: g.sources ?? [],
+      attachments: g.attachments,
+      parentTags: g.parentTags ?? [],
+    });
+  }
+
+  return bundle;
+}
+
 export type QaNoteAddition =
   | { kind: "qa"; prompt: string; answer: string }
   | { kind: "note"; text: string };

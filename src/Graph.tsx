@@ -1,7 +1,7 @@
 import { convertNode, hasChildren, previewNode, type NodePreview } from "./engine/nodePreview";
 import { viewHistory } from "./engine/viewHistory";
 import { AppearanceSettings } from "./AppearanceSettings";
-import { MeaningIcon, NodeFace, Decoration, TextureDefs, borderStroke, dimmedOpacity, edgeOpacity, highlightNode, nodeOpacity, outline } from "./NodeFace";
+import { MeaningIcon, NodeFace, Decoration, TextureDefs, borderStroke, contrast, dimmedOpacity, edgeOpacity, highlightNode, nodeOpacity, outline } from "./NodeFace";
 import { estimateText, mapFonts, useMapFont } from "./mapFonts";
 import type { Appearance } from "./schema/appearance";
 import {
@@ -26,6 +26,8 @@ import {
   toggleExpandedNode,
 } from "./engine/nodeExpansion";
 import { InlineDescriptionCard, NodeExpandButton } from "./InlineNodeDescription";
+import { InlineNodeTitleInput } from "./InlineNodeTitleInput";
+import { nextDefaultNodeName, resolveNewNodeTitle } from "./engine/inlineTitle";
 import { copyNode, pasteNode, type NodeClipboard } from "./engine/clipboard";
 import { CopyIcon } from "./components/icons/copy";
 import { Button } from "./components/ui/Button";
@@ -72,6 +74,7 @@ import {
   removeQaOrNoteFromBundle,
   updateConceptInBundle,
   updateEntityDefinitionInBundle,
+  updateEntityNameInBundle,
   updateGroupInBundle,
   updateRelationshipInBundle,
 } from "./engine/mutations";
@@ -368,7 +371,6 @@ export type GraphProps = {
 
 type EditorMode =
   | null
-  | { kind: "add-node" }
   | { kind: "edit-concept"; conceptId: string; selectName?: boolean }
   | { kind: "edit-group"; groupId: string }
   | { kind: "add-rel"; fromId?: string; fixedTo?: string }
@@ -423,6 +425,10 @@ export default function Graph({
   const [pathDirectedOnly, setPathDirectedOnly] = useState(false);
   const [selectedQuestionId, setSelectedQuestionId] = useState(initialQuestion?.id ?? "");
   const [editorMode, setEditorMode] = useState<EditorMode>(null);
+  const [inlineTitleEdit, setInlineTitleEdit] = useState<{
+    id: string;
+    fallback: string;
+  } | null>(null);
   const [panelOpen, setPanelOpen] = useState(() => readDetailsPanelOpen());
   const [expandedNodes, setExpandedNodes] = useState<string[]>([]);
   const expandedNodeSet = useMemo(() => new Set(expandedNodes), [expandedNodes]);
@@ -436,6 +442,7 @@ export default function Graph({
 
   useEffect(() => {
     setExpandedNodes([]);
+    setInlineTitleEdit(null);
   }, [model.subject.slug]);
 
   useEffect(() => {
@@ -789,7 +796,9 @@ export default function Graph({
       if (
         searchOpen &&
         e.key === "Escape" &&
-        !document.querySelector('[aria-modal="true"], [role="dialog"], [role="listbox"], [role="combobox"][aria-expanded="true"]')
+        !e.defaultPrevented &&
+        !document.querySelector('[aria-modal="true"], [role="dialog"], [role="listbox"], [role="combobox"][aria-expanded="true"]') &&
+        !(e.target instanceof Element && e.target.closest('[data-inline-editing="true"]'))
       ) {
         e.preventDefault();
         setSearchOpen(false);
@@ -916,20 +925,37 @@ export default function Graph({
   const emptyClicks = useRef(0);
   const firstNode = useRef({ id: "", moved: false });
   const clickCount = useRef(0);
-  async function createConceptAt(point: Point) {
-    const names = new Set(model.concepts.map(c => c.name.trim().toLowerCase()));
-    let name = "New node";
-    for (let n = 2; names.has(name.toLowerCase()); n++) name = "New node " + n;
+  async function createConceptAt(
+    point: Point,
+    options?: { groupId?: string; center?: boolean },
+  ) {
+    const groupId = options?.groupId ?? "";
+    const fallback = nextDefaultNodeName(model.concepts.map((c) => c.name));
     const { bundle: next, id } = addNodeToBundle(pin(bundle, model), {
-      name, definition: "",
-      groupId: "", aliases: [], parentTags: [],
+      name: fallback,
+      definition: "",
+      groupId,
+      aliases: [],
+      parentTags: [],
       sources: [],
     }, "concept");
-    const placed = placeNewNode(next, model, id, "", point);
+    const placed = placeNewNode(next, model, id, groupId, point);
     if ((await onSaveBundle(placed, noMoves)).ok) {
-      selectEdited(id, false);
-      setEditorMode({ kind: "edit-concept", conceptId: id, selectName: true });
+      selectEdited(id, false, options?.center ? placed.layout?.positions?.[id] : undefined);
+      setInlineTitleEdit({ id, fallback });
     }
+  }
+
+  async function commitInlineTitle(id: string, fallback: string, draft: string) {
+    setInlineTitleEdit((cur) => (cur?.id === id ? null : cur));
+    const nextName = resolveNewNodeTitle(draft, fallback);
+    if (nextName === fallback) {
+      onNodeSaved();
+      return;
+    }
+    const nextBundle = updateEntityNameInBundle(bundle, id, nextName);
+    const res = await onSaveBundle(nextBundle);
+    if (res.ok) onNodeSaved();
   }
 
   function spawnPointNear(linkedNodeIds: string[], targetGroupId: string): Point {
@@ -2658,12 +2684,12 @@ export default function Graph({
             data-tour-add-node
             label="Add node"
             variant="ghost" tooltipSide="bottom"
-            pressed={editorMode?.kind === "add-node"}
-            disabled={packed}
+            disabled={packed || busy}
             onClick={() => {
-              showDetails(true);
-              setPathMode(false);
-              setEditorMode({ kind: "add-node" });
+              void createConceptAt(insertionPoint(selectedGroupId), {
+                groupId: selectedGroupId,
+                center: true,
+              });
             }}
           />
         )}
@@ -2967,27 +2993,6 @@ export default function Graph({
                 return res;
               }}
             />
-          ) : editorMode?.kind === "add-node" ? (
-            <NodeEditorForm
-              tree={tree}
-              busy={busy}
-              canEdit={canEdit}
-              canUpload={canEdit && storageMode === "disk"}
-              model={model}
-              initialGroup={selectedGroupId}
-              onCancel={() => setEditorMode(null)}
-              onSave={async (draft, kind) => {
-                const { bundle: next, id } = addNodeToBundle(pin(bundle, model), draft, kind);
-                const parent = draft.newGroupName ? "" : draft.groupId;
-                const placed = placeNewNode(next, model, id, parent, insertionPoint(parent));
-                const res = await onSaveBundle(placed, noMoves);
-                if (res.ok) {
-                  selectEdited(id, kind === "group", placed.layout?.positions?.[id]);
-                  onNodeSaved();
-                }
-                return res;
-              }}
-            />
           ) : editorMode?.kind === "edit-concept" ? (
             <NodeEditorForm
               tree={tree}
@@ -3268,6 +3273,12 @@ export default function Graph({
             onPointerDown={(e) => {
               clickCount.current = 0;
               stopGlide();
+              if (
+                document.activeElement instanceof HTMLElement &&
+                document.activeElement.closest("[data-inline-title-editor]")
+              ) {
+                document.activeElement.blur();
+              }
               if (e.target !== e.currentTarget) emptyClicks.current = 0;
               gesture.start(e);
             }}
@@ -3425,7 +3436,8 @@ export default function Graph({
                     Math.max(-x, x - size.w) - 111 * cam.k,
                     Math.max(-y, y - size.h) - 34 * cam.k,
                   );
-                  if (surface && outsideBy > overscan) return null;
+                  const isEditingTitle = inlineTitleEdit?.id === c.id;
+                  if (surface && outsideBy > overscan && !isEditingTitle) return null;
                   const isExpanded = expandedNodeSet.has(c.id);
                   const canExpand = hasInlineDescription(c);
                   const isPathEndpoint =
@@ -3445,7 +3457,7 @@ export default function Graph({
                     : tag
                       ? display.matchesTag(tree, c.id, tag)
                       : c.id === active || c.id === second;
-                  const opacity = isGroupTarget || isExpanded
+                  const opacity = isGroupTarget || isExpanded || isEditingTitle
                     ? 1
                     : nodeOpacity({
                         outside: outsideFilter(c.meaning, connectionFilter),
@@ -3509,7 +3521,23 @@ export default function Graph({
                         <NodeFace style={appearance[c.meaning]} meaning={c.meaning} inherited={c.color}
                           font={mapFont} prefix="map" name={c.name} current={current}
                           highlighted={highlightNode(!!focus, isNeighbor, isOnPath) || isQuestionNode || isGroupTarget}
-                          unresolved={isUnresolvedNode({ kind: "kind" in c ? c.kind : "concept", definition: c.definition })}/>
+                          unresolved={isUnresolvedNode({ kind: "kind" in c ? c.kind : "concept", definition: c.definition })}
+                          hideLabel={isEditingTitle}/>
+                        {isEditingTitle && inlineTitleEdit && (
+                          <InlineNodeTitleInput
+                            id={c.id}
+                            fallback={inlineTitleEdit.fallback}
+                            font={mapFont}
+                            ink={
+                              current || appearance[c.meaning].fill === "solid"
+                                ? contrast(appearance[c.meaning].color ?? c.color)
+                                : "var(--ink)"
+                            }
+                            onCommit={(draft) => {
+                              void commitInlineTitle(c.id, inlineTitleEdit.fallback, draft);
+                            }}
+                          />
+                        )}
                         {canExpand && (
                           <NodeExpandButton
                             id={c.id}

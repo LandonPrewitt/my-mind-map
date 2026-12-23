@@ -171,7 +171,7 @@ export function outline(
   return `M${-x + r} -${y}H${x - r}q${r} 0 ${r} ${r}V${y - r}q0 ${r} -${r} ${r}H${-x + r}q-${r} 0 -${r} -${r}V${-y + r}q0 -${r} ${r} -${r}Z`;
 }
 
-function labelSize(word: string, max: number, font: MapFontId) {
+export function labelSize(word: string, max: number, font: MapFontId) {
   return Math.min(max, 182 / (measureText(word, font) ?? 1));
 }
 
@@ -186,6 +186,7 @@ type FaceProps = {
   current?: boolean;
   highlighted?: boolean;
   unresolved?: boolean;
+  hideLabel?: boolean;
 };
 
 export function highlightNode(inFocusView: boolean, isNeighbor: boolean, isOnPath: boolean) {
@@ -262,6 +263,7 @@ export const NodeFace = memo(function NodeFace({
   current,
   highlighted,
   unresolved,
+  hideLabel,
 }: FaceProps) {
   const color = style.color ?? inherited;
   const solid = current || style.fill === "solid";
@@ -307,19 +309,20 @@ export const NodeFace = memo(function NodeFace({
           pointerEvents="none"
         />
       )}
-      {words.map((word, j) => (
-        <text
-          key={j}
-          textAnchor="middle"
-          dominantBaseline="central"
-          y={(j - (words.length - 1) / 2) * 15}
-          fontWeight={current ? 700 : 550}
-          fontSize={labelSize(word, words.length > 1 ? 13.5 : 19, font)}
-          fill={ink}
-        >
-          {word}
-        </text>
-      ))}
+      {!hideLabel &&
+        words.map((word, j) => (
+          <text
+            key={j}
+            textAnchor="middle"
+            dominantBaseline="central"
+            y={(j - (words.length - 1) / 2) * 15}
+            fontWeight={current ? 700 : 550}
+            fontSize={labelSize(word, words.length > 1 ? 13.5 : 19, font)}
+            fill={ink}
+          >
+            {word}
+          </text>
+        ))}
     </>
   );
 });

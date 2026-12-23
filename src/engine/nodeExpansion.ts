@@ -62,17 +62,17 @@ export function shouldTriggerExpandDescription(
 }
 
 /**
- * Top-right badge center for the 218×64 node face (centered at 0, 0),
- * tuned per shape so it sits cleanly on the corner without colliding with tags or labels.
+ * Top-right button center strictly inside the 218×64 node face (centered at 0, 0),
+ * tuned per shape so the circular button never protrudes outside the node border.
  */
 export function expandButtonPosition(shape: NodeStyle["shape"]): { x: number; y: number } {
   switch (shape) {
     case "pill":
-      return { x: 98, y: -24 };
+      return { x: 88, y: -15 };
     case "clipped":
-      return { x: 101, y: -24 };
+      return { x: 92, y: -17 };
     case "rounded":
     case "square":
-      return { x: 104, y: -28 };
+      return { x: 94, y: -18 };
   }
 }

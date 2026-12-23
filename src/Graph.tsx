@@ -3503,6 +3503,8 @@ export default function Graph({
                             id={c.id}
                             name={c.name}
                             shape={appearance[c.meaning].shape}
+                            color={appearance[c.meaning].color ?? c.color}
+                            solid={current || appearance[c.meaning].fill === "solid"}
                             expanded={isExpanded}
                             tabIndex={outsideBy > 0 ? -1 : 0}
                             onToggle={toggleNodeDescription}

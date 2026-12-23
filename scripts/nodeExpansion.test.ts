@@ -78,10 +78,17 @@ test("E shortcut triggers inline expansion only for an unobstructed selection", 
   assert.equal(shouldTriggerExpandDescription({ key: "e" }, { ...ready, isEditableTarget: true }), false);
 });
 
-test("expandButtonPosition places the badge in the top-right quadrant for every node shape", () => {
+test("expandButtonPosition places the badge strictly inside the top-right corner for every node shape", () => {
+  const buttonRadius = 8.5;
   for (const shape of ["rounded", "square", "pill", "clipped"] as const) {
     const pos = expandButtonPosition(shape);
-    assert.ok(pos.x >= 95 && pos.x <= 109, `expected top-right x for ${shape}, got ${pos.x}`);
-    assert.ok(pos.y <= -20 && pos.y >= -32, `expected top-right y for ${shape}, got ${pos.y}`);
+    assert.ok(
+      pos.x + buttonRadius <= 106.5 && pos.x >= 80,
+      `expected inside top-right x for ${shape}, got ${pos.x}`,
+    );
+    assert.ok(
+      pos.y - buttonRadius >= -29.5 && pos.y <= -10,
+      `expected inside top-right y for ${shape}, got ${pos.y}`,
+    );
   }
 });

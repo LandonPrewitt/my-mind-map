@@ -3,6 +3,7 @@ import { motion } from "motion/react";
 import { Markdown } from "./components/Markdown";
 import { expandButtonPosition } from "./engine/nodeExpansion";
 import { cn } from "./lib/cn";
+import { contrast } from "./NodeFace";
 import type { Point } from "./schema";
 import type { NodeStyle } from "./schema/appearance";
 
@@ -14,6 +15,8 @@ export const NodeExpandButton = memo(function NodeExpandButton({
   id,
   name,
   shape,
+  color,
+  solid,
   expanded,
   tabIndex,
   onToggle,
@@ -22,6 +25,8 @@ export const NodeExpandButton = memo(function NodeExpandButton({
   id: string;
   name: string;
   shape: NodeStyle["shape"];
+  color: string;
+  solid: boolean;
   expanded: boolean;
   tabIndex: number;
   onToggle: (id: string) => void;
@@ -31,6 +36,8 @@ export const NodeExpandButton = memo(function NodeExpandButton({
   const label = expanded
     ? `Collapse description for ${name}`
     : `Expand description for ${name}`;
+  const ink = solid ? contrast(color) : "var(--ink)";
+  const ringColor = solid ? ink : color;
 
   return (
     <g
@@ -43,8 +50,8 @@ export const NodeExpandButton = memo(function NodeExpandButton({
       className={cn(
         "group/expand cursor-pointer outline-none transition-opacity duration-200 ease-fluid motion-reduce:transition-none",
         expanded
-          ? "opacity-100"
-          : "opacity-80 hover:opacity-100 focus-visible:opacity-100 group-hover/node:opacity-100 group-focus-visible/node:opacity-100",
+          ? "opacity-95"
+          : "opacity-55 hover:opacity-100 focus-visible:opacity-100 group-hover/node:opacity-85 group-focus-visible/node:opacity-90",
       )}
       onPointerEnter={(e) => {
         e.stopPropagation();
@@ -67,33 +74,31 @@ export const NodeExpandButton = memo(function NodeExpandButton({
       }}
     >
       {/* Generous invisible hit area for effortless clicking at any zoom level */}
-      <circle r={15} fill="transparent" />
+      <circle r={14} fill="transparent" />
       <circle
-        r={10.5}
+        r={8.5}
+        fill={ringColor}
+        fillOpacity={expanded ? (solid ? 0.22 : 0.26) : (solid ? 0.1 : 0.14)}
+        stroke={ringColor}
+        strokeOpacity={expanded ? 0.65 : 0.38}
+        strokeWidth={1.25}
         className={cn(
-          "transition-[fill,stroke,transform] duration-200 ease-fluid motion-reduce:transition-none",
+          "transition-[fill-opacity,stroke-opacity,transform] duration-200 ease-fluid motion-reduce:transition-none",
           "group-hover/expand:scale-110 group-focus-visible/expand:scale-110",
-          expanded
-            ? "fill-accent stroke-accent"
-            : "fill-surface stroke-line group-hover/expand:border-accent group-hover/expand:fill-accent group-hover/expand:stroke-accent group-focus-visible/expand:stroke-accent",
         )}
-        strokeWidth={1.6}
       />
       <g
         style={{
           transform: expanded ? "rotate(45deg)" : "rotate(0deg)",
         }}
-        className={cn(
-          "transition-transform duration-200 ease-fluid motion-reduce:transition-none",
-          expanded
-            ? "stroke-on-accent"
-            : "stroke-ink group-hover/expand:stroke-on-accent group-focus-visible/expand:stroke-accent",
-        )}
+        className="transition-transform duration-200 ease-fluid motion-reduce:transition-none"
         fill="none"
-        strokeWidth={1.9}
+        stroke={ink}
+        strokeOpacity={expanded ? 0.95 : 0.8}
+        strokeWidth={1.65}
         strokeLinecap="round"
       >
-        <path d="M-4.2 0H4.2M0 -4.2V4.2" />
+        <path d="M-3.5 0H3.5M0 -3.5V3.5" />
       </g>
     </g>
   );

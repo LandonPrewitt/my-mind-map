@@ -35,6 +35,7 @@ assert.deepEqual(press("keys-edit", { key: "z", ctrlKey: true }), ["Undo a move"
 assert.deepEqual(press("keys-edit", { key: "Z", ctrlKey: true, shiftKey: true }), ["Redo a move"]);
 assert.deepEqual(press("keys-edit", { key: "c" }), []);
 assert.equal(press("keys-mouse", { key: "Shift" }).length, 2);
+assert.deepEqual(press("keys-mouse", { key: " " }), ["Move the map"]);
 
 // Advancing without opening the editor should teach a new idea at a new target.
 const nodeSteps = steps.filter(step => step.scene === "properties" || step.scene === "sources");

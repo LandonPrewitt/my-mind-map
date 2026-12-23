@@ -57,7 +57,7 @@ import { cameraTransform, overscan, useCamera } from "./useCamera";
 import { useMapDrag, zoomAt, type DragConversion } from "./useMapDrag";
 import { useTween } from "./useTween";
 import { applyPackedLayoutToBundle, packOffsets, shiftModel } from "./engine/packGroups";
-import { litContainers, pin, place, placeNewNode, settleEdit } from "./engine/spatial";
+import { litContainers, members, pin, place, placeNewNode, settleEdit } from "./engine/spatial";
 import { Branches, EditTags, useCategories } from "./Categories";
 import {
   AddQaNoteForm,
@@ -426,9 +426,21 @@ export default function Graph({
   const [query, search] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [tag, setTag] = useState("");
+  const [pathMode, setPathMode] = useState(false);
+  // Several nodes and groups picked with the selection box. While they are, `chosen` and `tag`
+  // stay empty, so actions for a single item have nothing to act on.
+  const [boxed, setBoxed] = useState<string[]>([]);
+  const multi = useMemo(
+    () => chosen || tag || focus || pathMode ? [] : boxed.filter((id) => model.entityById.has(id)),
+    [boxed, chosen, tag, focus, pathMode, model],
+  );
+  const multiSet = useMemo(() => new Set(multi.flatMap((id) => [...members(model, id)])), [multi, model]);
+  useEffect(() => {
+    if (boxed.length && !multi.length) setBoxed([]);
+  }, [boxed, multi]);
+  const [spaceHeld, setSpaceHeld] = useState(false);
   const [armed, arm] = useState("");
   const [hover, peek] = useState("");
-  const [pathMode, setPathMode] = useState(false);
   const [pathFrom, setPathFrom] = useState("");
   const [pathTo, setPathTo] = useState("");
   const [pathDirectedOnly, setPathDirectedOnly] = useState(false);
@@ -703,7 +715,8 @@ export default function Graph({
 
   const fitScale = useMemo(() => fit(allPoints, [], size.w, size.h, 110).k, [allPoints, size]);
   const gesture = useMapDrag(model, bundle, canEdit && !busy && !packed && !pathMode && !focus && (!editorMode || !!second),
-    camRef, fitScale, trackInput, next => onSaveBundle(next, recordMove(moves, bundle)), triggerMorph);
+    camRef, fitScale, trackInput, next => onSaveBundle(next, recordMove(moves, bundle)), triggerMorph,
+    { selection: multi, boxModel: pathMode || focus ? null : display, onSelect: selectBoxed, spaceHeld });
   const canModifyMap = canEdit && !busy && !packed && !editorMode && !gesture.preview;
   const canKeepPacked = packed && canEdit && !editorMode && !gesture.preview && !!offsets;
   async function keepPackedLayout() {
@@ -936,8 +949,35 @@ export default function Graph({
     return () => window.removeEventListener("keydown", shortcut);
   });
 
+  // Hold Space to drag the map, wherever the drag starts.
   useEffect(() => {
-    if ((!second && expandedNodes.length === 0) || busy) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key !== " " || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || isEditableEventTarget(e.target)) return;
+      setSpaceHeld(true);
+      const target = e.target as Element;
+      // A focused button still gets its Space press. A node only does if the keyboard moved
+      // focus there; one that was just clicked would otherwise be picked again.
+      const button = target.closest?.('button,a,summary,[role="button"],[role="switch"],[role="slider"]');
+      if (button && !(button.hasAttribute("data-concept") && !button.matches(":focus-visible"))) return;
+      if (!button && target !== document.body && !surface?.contains(target)) return;
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    const release = (e: Event) => {
+      if (!(e instanceof KeyboardEvent) || e.key === " ") setSpaceHeld(false);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keyup", release, true);
+    window.addEventListener("blur", release);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("keyup", release, true);
+      window.removeEventListener("blur", release);
+    };
+  }, [surface]);
+
+  useEffect(() => {
+    if ((!second && !multi.length && expandedNodes.length === 0) || busy) return;
     function onEscape(e: KeyboardEvent) {
       if (
         e.key !== "Escape" ||
@@ -950,6 +990,7 @@ export default function Graph({
       if (e.target instanceof Element && e.target.closest('[role="combobox"]') && query) return;
       e.preventDefault();
       if (second) clearPair();
+      else if (multi.length) setBoxed([]);
       else {
         setExpandedNodes([]);
         setWritingNodes(new Set());
@@ -957,7 +998,7 @@ export default function Graph({
     }
     window.addEventListener("keydown", onEscape);
     return () => window.removeEventListener("keydown", onEscape);
-  }, [second, expandedNodes.length, busy, query]);
+  }, [second, multi.length, expandedNodes.length, busy, query]);
   const { preview } = gesture;
   function bounds(id: string) {
     const b = display.boundsById.get(id);
@@ -1382,7 +1423,7 @@ export default function Graph({
     ? ""
     : selectedGroupId
       ? selectedGroupId
-      : tag
+      : tag || multi.length
         ? ""
         : (!armed && !focus && !onlySelected && hover) || chosen;
   const activeEntity = model.entityById.get(active || selectedGroupId || chosen);
@@ -1435,14 +1476,30 @@ export default function Graph({
     glide(fit(extent(target), [], w, h, 110), !!focus);
   }
 
-  function deselect() {
+  function clearSelection() {
     clearPair();
     arm("");
     choose("");
     peek("");
     setTag("");
+    setBoxed([]);
     setGroup(-1);
     search("");
+  }
+
+  function selectBoxed(ids: string[]) {
+    clearSelection();
+    if (!ids.length) return;
+    setEditorMode(null);
+    if (ids.length > 1) setBoxed(ids);
+    else if (model.conceptById.has(ids[0])) {
+      choose(ids[0]);
+      arm(ids[0]);
+    } else setTag("@" + ids[0]);
+  }
+
+  function deselect() {
+    clearSelection();
     if (autoFocus) {
       const wasFocused = !!focus;
       previousView.current = null;
@@ -1651,9 +1708,17 @@ export default function Graph({
       }
       e.preventDefault();
       if (gesture.drag.current) return;
+      const unit = e.deltaMode ? 25 : 1;
+      if (!e.ctrlKey && !e.metaKey) {
+        stopGlide();
+        const cam = camRef.current;
+        trackInput({ ...cam, x: cam.x - e.deltaX * unit, y: cam.y - e.deltaY * unit });
+        return;
+      }
       const r = el.getBoundingClientRect();
+      // Browsers report a trackpad pinch as Ctrl + scroll in small steps, and a wheel notch as one big step.
       zoom(
-        Math.exp(-e.deltaY * (e.deltaMode ? 0.04 : 0.0016)),
+        Math.exp(-Math.max(-16, Math.min(16, e.deltaY * unit)) * 0.01),
         e.clientX - r.left,
         e.clientY - r.top,
       );
@@ -2388,11 +2453,12 @@ export default function Graph({
   const hovered = hover ? model.conceptById.get(hover) : undefined;
   const hoveredPoint = hovered ? coords.get(hovered.id) : undefined;
   camera.tooltipPoint.current = hoveredPoint;
-  const hasHighlight = pathMode || !!tag || questionHighlightOn || !!active;
+  const hasHighlight = pathMode || !!tag || multi.length > 0 || questionHighlightOn || !!active;
   const activeContainers = useMemo(() => !focus && !preview && hasHighlight
     ? litContainers(
         display.subject.groups,
         [
+          ...multiSet,
           ...(pathMode
             ? pathNodeSet
             : questionHighlightOn
@@ -2406,12 +2472,12 @@ export default function Graph({
               ? isOnPath
               : tag
                 ? display.matchesTag(tree, c.id, tag)
-                : c.id === active || c.id === second;
+                : c.id === active || c.id === second || multiSet.has(c.id);
             const opacity = nodeOpacity({
               outside: outsideFilter(c.meaning, connectionFilter),
               pathMode,
               isOnPath,
-              hasTag: !!tag,
+              hasTag: !!tag || multi.length > 0,
               questionHighlight: questionHighlightOn,
               isQuestionNode,
               hasActive: !!active,
@@ -2424,7 +2490,7 @@ export default function Graph({
         selectedGroupId,
       )
     : null, [focus, preview, hasHighlight, display, pathMode, pathNodeSet, questionHighlightOn,
-      questionNodeSet, active, neighbors, second, tag, tree, connectionFilter, selectedGroupId]);
+      questionNodeSet, active, neighbors, second, tag, multiSet, tree, connectionFilter, selectedGroupId]);
   const contextAction = tag
     ? { key: "clear", icon: XIcon, label: tag.startsWith("@") ? "Clear group" : "Clear tag" }
     : focus
@@ -2480,10 +2546,11 @@ export default function Graph({
       const isSelectedBox =
         selectedGroupId === box.id ||
         second === box.id ||
+        multiSet.has(box.id) ||
         (pathMode && pathNodeSet.has(box.id));
       const isNeighborBox = neighbors.has(box.id);
       const moving = packMoving || preview?.moving.has(box.id);
-      const isDissolving = preview?.dissolving === box.id;
+      const isDissolving = !!preview?.dissolving.includes(box.id);
       const isJustGrouped = morph?.grouped === box.id;
       const outside = outsideFilter(meaning, connectionFilter);
       const boxDimmed = outside || (activeContainers !== null && !activeContainers.has(box.id));
@@ -2598,7 +2665,7 @@ export default function Graph({
         </g>
       );
     }), [
-    focus, display, preview, morph, appearance, mapFont, cam.k, selectedGroupId, second, pathMode,
+    focus, display, preview, morph, appearance, mapFont, cam.k, selectedGroupId, second, multiSet, pathMode,
     pathNodeSet, neighbors, packMoving, connectionFilter, activeContainers, expandedNodeSet, inlineTitleEdit?.id,
   ]);
 
@@ -2691,7 +2758,7 @@ export default function Graph({
                 opacity={edgeOpacity({
                   hidden: hideEdges,
                   pathMode,
-                  tagOnly: !!tag && !selectedGroupId,
+                  tagOnly: (!!tag && !selectedGroupId) || multi.length > 0,
                   lit,
                   hasHighlight: !!active || questionHighlightOn,
                   sameGroup: fromEntity?.groupId === toEntity?.groupId,
@@ -2775,7 +2842,7 @@ export default function Graph({
         };
       }));
   }, [visible, display, preview, focus, coords, pathMode, pathEdgeIndex, active, questionHighlightOn,
-    questionNodeSet, mapFont, accent, hideEdges, tag, selectedGroupId, stepZoom, chosen, second, onChangeExpanded]);
+    questionNodeSet, mapFont, accent, hideEdges, tag, multi.length, selectedGroupId, stepZoom, chosen, second, onChangeExpanded]);
 
   // Camera movement periodically re-renders Graph. These parts of the page do not
   // depend on the camera, the viewport size or the hovered concept, so they are built once
@@ -3442,7 +3509,12 @@ export default function Graph({
             ref={camera.layer}
             role="group"
             aria-label="Interactive mind map"
-            className="absolute block cursor-grab touch-none select-none active:cursor-grabbing"
+            className={cn(
+              "absolute block touch-none select-none",
+              // Without a selection box to draw, dragging the background moves the map.
+              spaceHeld || pathMode || focus ? "cursor-grab active:cursor-grabbing" : "cursor-default",
+              spaceHeld && "[&_*]:cursor-[inherit]!",
+            )}
             style={{
               fontFamily: mapFonts[mapFont].family,
               inset: -overscan,
@@ -3634,19 +3706,19 @@ export default function Graph({
                   const isQuestionNode = questionHighlightOn && questionNodeSet.has(c.id);
                   const isNeighbor = neighbors.has(c.id);
                   const isGroupTarget = !!preview?.targetIsConcept && preview.target === c.id;
-                  const isJustDissolved = morph?.dissolved === c.id;
+                  const isJustDissolved = !!morph?.dissolved.includes(c.id);
                   const current = pathMode
                     ? isPathEndpoint
                     : tag
                       ? display.matchesTag(tree, c.id, tag)
-                      : c.id === active || c.id === second;
+                      : c.id === active || c.id === second || multiSet.has(c.id);
                   const opacity = isGroupTarget || isExpanded || isEditingTitle
                     ? 1
                     : nodeOpacity({
                         outside: outsideFilter(c.meaning, connectionFilter),
                         pathMode,
                         isOnPath,
-                        hasTag: !!tag,
+                        hasTag: !!tag || multi.length > 0,
                         questionHighlight: questionHighlightOn,
                         isQuestionNode,
                         hasActive: !!active,
@@ -3669,7 +3741,7 @@ export default function Graph({
                       aria-hidden={outsideBy > 0 || undefined}
                       aria-label={c.name}
                       opacity={opacity}
-                      aria-pressed={!pathMode && !tag && (c.id === chosen || c.id === second)}
+                      aria-pressed={!pathMode && !tag && (c.id === chosen || c.id === second || multiSet.has(c.id))}
                       data-concept={c.id}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" || e.key === " ") {
@@ -3808,6 +3880,18 @@ export default function Graph({
                   })}
                 </AnimatePresence>
               </g>
+              {gesture.box && (
+                <path
+                  aria-hidden="true"
+                  d={`M${gesture.box[0].x} ${gesture.box[0].y}H${gesture.box[1].x}V${gesture.box[1].y}H${gesture.box[0].x}Z`}
+                  fill="var(--mint)"
+                  fillOpacity={0.1}
+                  stroke="var(--mint)"
+                  strokeWidth={1.5}
+                  vectorEffect="non-scaling-stroke"
+                  className="pointer-events-none"
+                />
+              )}
             </g>
           </svg>
           <AnimatePresence>
@@ -3881,9 +3965,9 @@ export default function Graph({
                   {preview ? (
                     <>
                       <span>
-                        {preview.targetIsConcept ? "Group under " : "Drop into "}
+                        {preview.staying ? "Moving " : preview.targetIsConcept ? "Group under " : "Drop into "}
                         <b className="font-semibold text-ink">
-                          {preview.target
+                          {preview.staying ? `${preview.staying} items` : preview.target
                             ? (model.entityById.get(preview.target)?.name ?? model.groupLabel(preview.target))
                             : "open space"}
                         </b>

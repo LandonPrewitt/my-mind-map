@@ -30,6 +30,31 @@ export function members(model: GraphModel, id: string) {
   return result;
 }
 
+/** The group that directly contains a node or group, or "" on open canvas. */
+export function parentOf(model: GraphModel, id: string, tree = groupTree(model.subject.groups)) {
+  const concept = model.conceptById.get(id);
+  return concept ? concept.subgroupId ?? concept.groupId : tree.get(id)?.parent ?? "";
+}
+
+/** Drops anything that already comes along inside another listed group, so nothing moves twice. */
+export function outermost(model: GraphModel, ids: string[]) {
+  const tree = groupTree(model.subject.groups);
+  const listed = new Set(ids);
+  return ids.filter(id => {
+    for (let key = parentOf(model, id, tree); key; key = tree.get(key)?.parent ?? "")
+      if (listed.has(key)) return false;
+    return true;
+  });
+}
+
+/** The outermost nodes and groups that lie completely inside the box between two corners. */
+export function itemsInBox(model: GraphModel, a: Point, b: Point) {
+  const inside = [...model.boundsById].filter(([, { center, halfW, halfH }]) =>
+    center.x - halfW >= Math.min(a.x, b.x) && center.x + halfW <= Math.max(a.x, b.x) &&
+    center.y - halfH >= Math.min(a.y, b.y) && center.y + halfH <= Math.max(a.y, b.y));
+  return outermost(model, inside.map(([id]) => id));
+}
+
 /** Group and subgroup IDs that stay undimmed for the current highlighted items. */
 export function litContainers(groups: Group[], litIds: Iterable<string>, selectedGroupId = "") {
   const tree = groupTree(groups);
@@ -65,17 +90,15 @@ export function dropTarget(model: GraphModel, moving: Set<string>, p: Point) {
   return container?.id ?? "";
 }
 
-/** Returns the parent group ID that will automatically dissolve into an individual node if `id` moves to `target`. */
-export function willDissolveGroup(model: GraphModel, id: string, target: string): string {
+/** Returns the groups that lose their last item, and so turn into individual nodes, if `ids` move to `target`. */
+export function willDissolveGroups(model: GraphModel, ids: string[], target: string): string[] {
+  if (ids.some(id => members(model, id).has(target))) return [];
   const tree = groupTree(model.subject.groups);
-  const concept = model.conceptById.get(id);
-  const sourceParent = concept ? (concept.subgroupId ?? concept.groupId) : (tree.get(id)?.parent ?? "");
-  if (!sourceParent || sourceParent === target || members(model, id).has(target)) return "";
-  const entry = tree.get(sourceParent);
-  if (!entry) return "";
-  const subgroupCount = entry.group.subgroups?.length ?? 0;
-  const conceptCount = model.concepts.filter(c => (c.subgroupId ?? c.groupId) === sourceParent).length;
-  return subgroupCount + conceptCount === 1 ? sourceParent : "";
+  const leaving = new Set(ids);
+  const parents = new Set(ids.map(id => parentOf(model, id, tree)));
+  return [...parents].filter(parent => parent && parent !== target &&
+    !tree.get(parent)?.group.subgroups?.some(g => !leaving.has(g.id)) &&
+    !model.concepts.some(c => (c.subgroupId ?? c.groupId) === parent && !leaving.has(c.id)));
 }
 
 // Freeze automatic positions on the first spatial edit. Group centers provide
@@ -99,20 +122,25 @@ export function placeNewNode(bundle: DatasetBundle, model: GraphModel, id: strin
   return settleEdit(place(bundle, id, center), model, id);
 }
 
-export function moveEntity(bundle: DatasetBundle, model: GraphModel, id: string, target: string, delta: Point) {
-  const moving = members(model, id);
+/** Moves one or more nodes and groups together. A null target leaves each of them in its own group. */
+export function moveEntity(
+  bundle: DatasetBundle, model: GraphModel, ids: string | string[], target: string | null, delta: Point,
+) {
+  const roots = outermost(model, [ids].flat());
+  const moving = new Set(roots.flatMap(id => [...members(model, id)]));
   const tree = groupTree(bundle.subject.groups);
   const isConceptTarget = !!target && !tree.has(target)
     && bundle.concepts.concepts.some(c => c.id === target);
-  if (moving.has(target) || (target && !tree.has(target) && !isConceptTarget)) return bundle;
-  const dissolving = willDissolveGroup(model, id, target);
+  if (target && (moving.has(target) || (!tree.has(target) && !isConceptTarget))) return bundle;
+  const dissolving = target === null ? [] : willDissolveGroups(model, roots, target);
   let next = structuredClone(pin(bundle, model));
   if (isConceptTarget) {
     next = conceptToGroup(next, target);
   }
   const groups = next.subject.groups;
-  const entry = groupTree(groups).get(id);
-  if (entry && entry.parent !== target) {
+  for (const id of target === null ? [] : roots) {
+    const entry = groupTree(groups).get(id);
+    if (!entry || entry.parent === target) continue;
     const siblings = entry.parent ? groupTree(groups).get(entry.parent)!.group.subgroups! : groups;
     siblings.splice(siblings.indexOf(entry.group), 1);
     const destination = target ? (groupTree(groups).get(target)!.group.subgroups ??= []) : groups;
@@ -122,7 +150,7 @@ export function moveEntity(bundle: DatasetBundle, model: GraphModel, id: string,
   const after = groupTree(groups);
   for (const c of next.concepts.concepts) {
     if (!moving.has(c.id)) continue;
-    const parent = c.id === id ? target : c.subgroupId ?? c.groupId;
+    const parent = target !== null && roots.includes(c.id) ? target : c.subgroupId ?? c.groupId;
     c.groupId = after.get(parent)?.root ?? "";
     c.subgroupId = parent && parent !== c.groupId ? parent : undefined;
   }
@@ -133,45 +161,48 @@ export function moveEntity(bundle: DatasetBundle, model: GraphModel, id: string,
   let effectiveDelta = delta;
   if (isConceptTarget) {
     const targetPos = model.boundsById.get(target)!.center;
-    const idCenter = model.boundsById.get(id)!.center;
+    const boxes = roots.map(id => model.boundsById.get(id)!);
+    const middle = (axis: "x" | "y", half: "halfW" | "halfH") =>
+      (Math.min(...boxes.map(b => b.center[axis] - b[half])) + Math.max(...boxes.map(b => b.center[axis] + b[half]))) / 2;
     const targetDepth = model.conceptById.get(target)!.groupPathIds.length;
     const { top, pad } = padding(targetDepth);
     effectiveDelta = {
-      x: targetPos.x - idCenter.x,
-      y: targetPos.y + (top - pad) / 2 - idCenter.y,
+      x: targetPos.x - middle("x", "halfW"),
+      y: targetPos.y + (top - pad) / 2 - middle("y", "halfH"),
     };
   }
   for (const key of moving) {
     const p = model.boundsById.get(key)!.center;
     next.layout!.positions![key] = { x: p.x + effectiveDelta.x, y: p.y + effectiveDelta.y };
   }
-  if (dissolving) {
-    next = dissolveGroup(next, dissolving, true);
-  }
-  return settleEdit(next, model, id);
+  for (const group of dissolving) next = dissolveGroup(next, group, true);
+  return settleEdit(next, model, ...roots);
 }
 
 // Edited layouts are pinned. Save the resolved coordinates so the next
 // move, reload and history replay start with the same geometry.
-export function settleEdit(bundle: DatasetBundle, model: GraphModel, id: string) {
+export function settleEdit(bundle: DatasetBundle, model: GraphModel, ...ids: string[]) {
   const positions = { ...bundle.layout!.positions };
   const tree = groupTree(bundle.subject.groups);
   const previousTree = groupTree(model.subject.groups);
-  const previousGroup = previousTree.get(id);
-  const old = model.conceptById.get(id);
-  const current = bundle.concepts.concepts.find(c => c.id === id);
-  const from = old ? old.subgroupId ?? old.groupId : previousGroup?.parent;
-  const to = current ? current.subgroupId ?? current.groupId : tree.get(id)?.parent;
   const compact = new Set<string>();
-  if (from !== to || !!old !== !!current) {
-    for (const parent of [from, to]) {
-      const start = parent && !tree.has(parent) ? previousTree.get(parent)?.parent : parent;
-      for (let key = start; key; key = tree.get(key)?.parent) compact.add(key);
+  const lifted: string[] = [];
+  for (const id of ids) {
+    const previousGroup = previousTree.get(id);
+    const old = model.conceptById.get(id);
+    const current = bundle.concepts.concepts.find(c => c.id === id);
+    const from = old ? old.subgroupId ?? old.groupId : previousGroup?.parent;
+    const to = current ? current.subgroupId ?? current.groupId : tree.get(id)?.parent;
+    if (from !== to || !!old !== !!current) {
+      for (const parent of [from, to]) {
+        const start = parent && !tree.has(parent) ? previousTree.get(parent)?.parent : parent;
+        for (let key = start; key; key = tree.get(key)?.parent) compact.add(key);
+      }
     }
+    if (previousGroup && !tree.has(id)) lifted.push(...(previousGroup.group.subgroups ?? []).map(g => g.id));
   }
   const points = new Map(Object.entries(positions));
-  const lifted = previousGroup && !tree.has(id) ? previousGroup.group.subgroups?.map(g => g.id) : undefined;
-  const boxes = manualContainers(bundle, points, new Map(), { edited: id, compact, lifted });
+  const boxes = manualContainers(bundle, points, new Map(), { edited: ids, compact, lifted });
   for (const c of bundle.concepts.concepts) positions[c.id] = points.get(c.id)!;
   for (const box of boxes) positions[box.id] = box.center;
   return { ...bundle, layout: { ...bundle.layout!, positions } };
@@ -298,23 +329,24 @@ function nearestClearPoint(origin: Point, obstacles: Obstacle[]) {
 // its children, separating the roots also separates every pair of branches.
 export function manualContainers(
   bundle: DatasetBundle, points: Map<string, Point>, colors: Map<string, string>,
-  placement?: { radialCenters?: Map<string, Point>; edited?: string; compact?: Set<string>; lifted?: string[] },
+  placement?: { radialCenters?: Map<string, Point>; edited?: string[]; compact?: Set<string>; lifted?: string[] },
 ) {
   const shifts = new Map<string, Point>();
   const edited = new Set(placement?.compact);
   for (const id of placement?.lifted ?? []) edited.add(id);
-  if (placement?.edited) {
-    const tree = groupTree(bundle.subject.groups);
-    const c = bundle.concepts.concepts.find(c => c.id === placement.edited);
-    for (let id = c?.subgroupId ?? c?.groupId ?? placement.edited; id; id = tree.get(id)?.parent ?? "")
+  const own = new Set(placement?.edited);
+  const tree = groupTree(bundle.subject.groups);
+  for (const key of own) {
+    const c = bundle.concepts.concepts.find(c => c.id === key);
+    for (let id = c?.subgroupId ?? c?.groupId ?? key; id; id = tree.get(id)?.parent ?? "")
       edited.add(id);
   }
 
   function separate(groups: GroupContainer[], concepts: Item[]) {
     // Keep direct concept positions and unaffected siblings fixed first.
-    const placed = concepts.filter(b => b.id !== placement?.edited);
+    const placed = concepts.filter(b => !own.has(b.id));
     const moving = groups.slice().sort((a, b) => Number(edited.has(a.id)) - Number(edited.has(b.id)));
-    for (const box of [...moving, ...concepts.filter(b => b.id === placement?.edited)]) {
+    for (const box of [...moving, ...concepts.filter(b => own.has(b.id))]) {
       const obstacles = placed.map(b => {
         const space = "depth" in b || "depth" in box ? gap : 0;
         const x = (b.width + box.width) / 2 + space;
@@ -354,8 +386,8 @@ export function manualContainers(
       let upper = origin.y - layout.height / 2 + top;
       // At an ancestor, anchor a stationary sibling while fitting the
       // changed branch alongside it. All subtrees translate as units.
-      const anchor = !radial && parts.some(b => edited.has(b.id) && b.id !== placement?.edited)
-        ? parts.find(b => !edited.has(b.id) && b.id !== placement?.edited) : undefined;
+      const anchor = !radial && parts.some(b => edited.has(b.id) && !own.has(b.id))
+        ? parts.find(b => !edited.has(b.id) && !own.has(b.id)) : undefined;
       if (anchor) {
         const local = layout.centers.get(anchor.id)!;
         // Reflect the packing to keep the anchor on its original side.
@@ -401,7 +433,7 @@ export function manualContainers(
 
   // Descendants inherit each translation exactly once, without mutating saved points.
   const byId = new Map(boxes.map(b => [b.id, b]));
-  for (const [id, { parent }] of groupTree(bundle.subject.groups)) {
+  for (const [id, { parent }] of tree) {
     const delta = shifts.get(id) ?? { x: 0, y: 0 };
     const inherited = shifts.get(parent) ?? { x: 0, y: 0 };
     const box = byId.get(id)!;

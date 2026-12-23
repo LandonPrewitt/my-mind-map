@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildGraphModel } from "../src/engine/graphModel";
 import { noMoves, recordMove, restoreMove } from "../src/engine/moves";
-import { dropTarget, members, moveEntity, willDissolveGroup } from "../src/engine/spatial";
+import { dropTarget, members, moveEntity, willDissolveGroups } from "../src/engine/spatial";
 import {
   ConceptsFileSchema,
   LayoutFileSchema,
@@ -207,9 +207,9 @@ test("dragging the last child out of a group dissolves the group back into a sta
   const soloCenter = model.boundsById.get("solo-group")!.center;
 
   // Staying inside solo-group does NOT dissolve it
-  assert.equal(willDissolveGroup(model, "only-child", "solo-group"), "");
+  assert.deepEqual(willDissolveGroups(model, ["only-child"], "solo-group"), []);
   // Dragging outside solo-group WILL dissolve it
-  assert.equal(willDissolveGroup(model, "only-child", ""), "solo-group");
+  assert.deepEqual(willDissolveGroups(model, ["only-child"], ""), ["solo-group"]);
 
   const moved = moveEntity(bundle, model, "only-child", "", { x: 350, y: 0 });
   const after = reload(moved);
@@ -233,7 +233,7 @@ test("dragging the last child out of a group onto another standalone node dissol
   const soloCenter = model.boundsById.get("solo-group")!.center;
   const llmCenter = model.points.get("llm")!;
 
-  assert.equal(willDissolveGroup(model, "only-child", "llm"), "solo-group");
+  assert.deepEqual(willDissolveGroups(model, ["only-child"], "llm"), ["solo-group"]);
 
   const moved = moveEntity(bundle, model, "only-child", "llm", { x: -1400, y: 260 });
   const after = reload(moved);
@@ -249,7 +249,7 @@ test("dragging the last child out of a group into another existing group dissolv
   const bundle = makeFixture();
   const model = reload(bundle);
 
-  assert.equal(willDissolveGroup(model, "only-child", "existing-group"), "solo-group");
+  assert.deepEqual(willDissolveGroups(model, ["only-child"], "existing-group"), ["solo-group"]);
 
   const moved = moveEntity(bundle, model, "only-child", "existing-group", { x: -600, y: 0 });
   const after = reload(moved);
@@ -264,7 +264,7 @@ test("multi-child group only dissolves once its final remaining child is dragged
   const model = reload(bundle);
 
   // 2 children -> dragging child-a out keeps existing-group as a group
-  assert.equal(willDissolveGroup(model, "child-a", ""), "");
+  assert.deepEqual(willDissolveGroups(model, ["child-a"], ""), []);
   const step1 = moveEntity(bundle, model, "child-a", "", { x: 0, y: -350 });
   const after1 = reload(step1);
   assert.equal(after1.entityById.get("existing-group")?.kind, "group");
@@ -272,7 +272,7 @@ test("multi-child group only dissolves once its final remaining child is dragged
   assert.equal(after1.conceptById.get("child-b")?.groupId, "existing-group");
 
   // 1 child left -> dragging child-b out dissolves existing-group into a concept
-  assert.equal(willDissolveGroup(after1, "child-b", ""), "existing-group");
+  assert.deepEqual(willDissolveGroups(after1, ["child-b"], ""), ["existing-group"]);
   const step2 = moveEntity(step1, after1, "child-b", "", { x: 0, y: 350 });
   const after2 = reload(step2);
   assert.equal(after2.entityById.get("existing-group")?.kind, "concept");
@@ -439,7 +439,7 @@ test("dragging a nested subgroup onto a sibling node converts the target into a 
   // Hovering over SFT inside Training targets SFT, not Training
   assert.equal(dropTarget(m0, ftMoving, sftPos), "sft");
   // Training still has Pre-Training and SFT, so moving Fine-Tuning Techniques does not dissolve Training
-  assert.equal(willDissolveGroup(m0, "fine-tuning-techniques", "sft"), "");
+  assert.deepEqual(willDissolveGroups(m0, ["fine-tuning-techniques"], "sft"), []);
 
   const grouped = moveEntity(start, m0, "fine-tuning-techniques", "sft", { x: 340, y: 50 });
   const m1 = reload(grouped);
@@ -497,11 +497,11 @@ test("dragging the sole subgroup out of a nested group dissolves it back into a 
   const mNested = reload(nested);
 
   // Staying inside SFT does not dissolve SFT
-  assert.equal(willDissolveGroup(mNested, "fine-tuning-techniques", "sft"), "");
+  assert.deepEqual(willDissolveGroups(mNested, ["fine-tuning-techniques"], "sft"), []);
   // Dragging out to Training, to sibling Pre-Training, or to open space dissolves SFT
-  assert.equal(willDissolveGroup(mNested, "fine-tuning-techniques", "training"), "sft");
-  assert.equal(willDissolveGroup(mNested, "fine-tuning-techniques", "pre-training"), "sft");
-  assert.equal(willDissolveGroup(mNested, "fine-tuning-techniques", ""), "sft");
+  assert.deepEqual(willDissolveGroups(mNested, ["fine-tuning-techniques"], "training"), ["sft"]);
+  assert.deepEqual(willDissolveGroups(mNested, ["fine-tuning-techniques"], "pre-training"), ["sft"]);
+  assert.deepEqual(willDissolveGroups(mNested, ["fine-tuning-techniques"], ""), ["sft"]);
 
   // 1. Drag back into Training -> SFT dissolves into a child concept inside Training
   const backToTraining = moveEntity(nested, mNested, "fine-tuning-techniques", "training", { x: -300, y: 0 });
@@ -556,8 +556,8 @@ test("cycle guard prevents dragging a group onto any of its own descendant nodes
   assert.equal(dropTarget(m0, members(m0, "training"), loraPos), "");
   // Dragging Fine-Tuning Techniques over its own child LoRA targets enclosing Training, not LoRA
   assert.equal(dropTarget(m0, members(m0, "fine-tuning-techniques"), loraPos), "training");
-  // Direct moveEntity / willDissolveGroup calls with descendant targets are rejected
-  assert.equal(willDissolveGroup(m0, "fine-tuning-techniques", "lora"), "");
+  // Direct moveEntity / willDissolveGroups calls with descendant targets are rejected
+  assert.deepEqual(willDissolveGroups(m0, ["fine-tuning-techniques"], "lora"), []);
   assert.equal(moveEntity(start, m0, "training", "sft", { x: 10, y: 10 }), start);
   assert.equal(moveEntity(start, m0, "fine-tuning-techniques", "lora", { x: 10, y: 10 }), start);
 });

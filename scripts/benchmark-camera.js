@@ -28,7 +28,7 @@ async page => {
           reject(new Error("No camera update within one second"));
         }, 1000);
         svg.dispatchEvent(new WheelEvent("wheel", {
-          bubbles: true, cancelable: true, clientX: 400, clientY: 400, deltaY: i % 2 ? 10 : -10,
+          bubbles: true, cancelable: true, ctrlKey: true, clientX: 400, clientY: 400, deltaY: i % 2 ? 10 : -10,
         }));
       });
       if (i >= 6) updates.push(performance.now() - start);

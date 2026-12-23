@@ -97,7 +97,7 @@ export const steps: TourStep[] = [
   {
     scene: "navigate",
     title: "Explore the grid",
-    text: "Drag empty space to move. Pinch or scroll to zoom. Click the zoom percentage to fit the map, or search for a name or #tag.",
+    text: "Drag empty space to select several nodes, then drag one to move them all. Scroll with two fingers or hold Space and drag to move the map, and pinch to zoom. On a touch screen, one finger moves the map.",
     targets: ["fit"],
   },
   {
@@ -123,7 +123,7 @@ export const steps: TourStep[] = [
   {
     scene: "keys-mouse",
     title: "Hold a key while you use the mouse",
-    text: "Select a node first, then hold Shift and click another to connect them. The other two change how dragging works.",
+    text: "Hold Space to move the map from anywhere. Select a node first, then hold Shift and click another to connect them. The last two change how dragging works.",
   },
   {
     scene: "path",

@@ -18,6 +18,7 @@ import { SquarePenIcon } from "./components/icons/square-pen";
 import { NewGraphModal, RenameGraphModal } from "./Editor";
 import { buildGraphModelWithLayout, type GraphModel } from "./engine/graphModel";
 import { dissolveEmptyGroups } from "./engine/mutations";
+import { withUniqueGroupColors } from "./engine/groupColors";
 import { AppTour } from "./AppTourPanel";
 import { afterQuestionSave, rememberTourShown, shouldShowTour, steps } from "./appTour";
 import { CompassIcon } from "./components/icons/compass";
@@ -193,7 +194,7 @@ export default function App() {
 
     Promise.all([loadGraphBundle(activeSlug), loadSubjectState(activeSlug)])
       .then(async ([{ source, bundle }, userState]) => {
-        const normalized = dissolveEmptyGroups(bundle);
+        const normalized = withUniqueGroupColors(dissolveEmptyGroups(bundle));
         const model = await buildGraphModelWithLayout(normalized);
         if (cancelled) return;
         setLoaded({ moves: noMoves, slug: activeSlug, source, bundle: normalized, model, userState });
@@ -259,7 +260,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const handleSaveBundle = useCallback(
     async (
-      nextBundle: DatasetBundle,
+      edited: DatasetBundle,
       moves: Moves,
     ): Promise<{ ok: boolean; errors?: string[] }> => {
       if (!loaded) return { ok: false, errors: ["No active mind map loaded."] };
@@ -267,6 +268,7 @@ export default function App() {
       pending.current = true;
       setBusy(true);
       try {
+        const nextBundle = withUniqueGroupColors(edited);
         const nextModel = await buildGraphModelWithLayout(nextBundle);
         const res = await saveGraphBundle(loaded.slug, nextBundle);
         if (!res.ok) {

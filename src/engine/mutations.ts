@@ -10,7 +10,7 @@ import {
   type StudyQuestion,
 } from "../schema";
 import { groupTree, membership } from "./spatial";
-import { DEFAULT_PALETTE } from "./graphModel";
+import { pickUnusedColor, uniqueGroupColors } from "./groupColors";
 import { relationshipKey } from "./questions";
 
 export type ConceptDraft = {
@@ -67,8 +67,7 @@ export function addGroupToBundle(
   while (existingIds.has(groupId)) {
     groupId = `${baseSlug}-group-${n++}`;
   }
-  const color =
-    DEFAULT_PALETTE[bundle.subject.groups.length % DEFAULT_PALETTE.length];
+  const color = pickUnusedColor(uniqueGroupColors(bundle.subject.groups).values());
   const groups = structuredClone(bundle.subject.groups);
   if (parentId) {
     const parent = groupTree(groups).get(parentId);

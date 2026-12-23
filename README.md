@@ -33,6 +33,8 @@ The animated examples let you pick out words, try different arrow directions and
 
 In the side panel, choose what the node represents and whether it can contain other nodes. Edits to existing nodes and groups save automatically as you edit—immediately for structure, meaning, parent group, links, attachments, and visuals, and after a short pause while typing text fields. Press `Escape` while editing a node or group to save pending edits and close the form.
 
+Every top-level group gets its own color, and everything inside it shares that color. If two groups in a local map have the same color, or one has none saved, the app gives it an unused color and saves it when the map opens.
+
 | Meaning | Single item | Group |
 | --- | --- | --- |
 | **Concept** — a general idea or category | Machine learning | Research methods, containing ideas and examples |

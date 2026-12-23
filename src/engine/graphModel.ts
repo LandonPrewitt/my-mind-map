@@ -1,3 +1,4 @@
+import { DEFAULT_PALETTE, uniqueGroupColors } from "./groupColors";
 import type { NodeMeaning } from "../schema";
 import { manualContainers } from "./spatial";
 import type {
@@ -16,19 +17,6 @@ import type {
   Subject,
   SubjectUserState,
 } from "../schema";
-
-export const DEFAULT_PALETTE = [
-  "#54c8ed",
-  "#de9cff",
-  "#ffc26d",
-  "#91a6ff",
-  "#65eac1",
-  "#fc91a5",
-  "#b2dc77",
-  "#f59e77",
-  "#7cd4fd",
-  "#f4a261",
-];
 
 export type ConceptView = Concept & {
   meaning: NodeMeaning;
@@ -225,13 +213,12 @@ export function buildGraphModel(bundle: DatasetBundle): GraphModel {
   const groupLabels = new Map<string, string>();
   const subgroupPaths = new Map<string, Map<string, { ids: string[]; names: string[] }>>();
   const groupIndexById = new Map<string, number>();
-  const groupColorById = new Map<string, string>();
+  const groupColorById = uniqueGroupColors(subject.groups);
   const entityById = new Map<string, GraphEntity>();
 
   subject.groups.forEach((g: Group, idx: number) => {
-    const color = g.color ?? DEFAULT_PALETTE[idx % DEFAULT_PALETTE.length];
+    const color = groupColorById.get(g.id)!;
     groupIndexById.set(g.id, idx);
-    groupColorById.set(g.id, color);
     groupLabels.set(g.id, g.name);
     entityById.set(g.id, {
       id: g.id,

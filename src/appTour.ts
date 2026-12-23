@@ -49,7 +49,7 @@ export const steps: TourStep[] = [
   {
     scene: "sources",
     title: "Add details when you need them",
-    text: "Choose Concept for an idea or Thing for a specific example. Definitions, aliases, tags, sources, files, visuals and study questions can wait. Save changes when ready.",
+    text: "Choose Concept for an idea or Thing for a specific example. Definitions, aliases, tags, sources, files, visuals and study questions can wait. Changes save automatically.",
     targets: ["meaning", "node-heading"],
   },
   {

@@ -1033,15 +1033,13 @@ export default function Graph({
     return res.ok ? { ok: true, relationshipId: id } : res;
   }
 
-  async function changeKind(next: DatasetBundle, id: string, remove = false) {
+  async function changeKind(next: DatasetBundle, id: string, remove = false, keepEditing = false) {
     const group = model.entityById.get(id)!.kind === "group";
     const liftChildren = group && hasChildren(model, id);
     if (remove || liftChildren) {
       const ok = await confirm({
         title: remove ? "Delete this group and its links?" : "Convert this group to a single item?",
-        message: remove
-          ? "Its children will move up one level. Any unsaved edits will be discarded."
-          : "Its children will move up one level.",
+        message: "Its children will move up one level.",
         confirmLabel: remove ? "Delete" : "Convert",
         danger: remove,
       });
@@ -1052,6 +1050,9 @@ export default function Graph({
     if (result.ok) {
       cleanupRemovedAttachments(bundle, converted);
       selectEdited(remove ? "" : id, !group);
+      if (!remove && keepEditing) {
+        setEditorMode(group ? { kind: "edit-concept", conceptId: id } : { kind: "edit-group", groupId: id });
+      }
     }
     return result;
   }
@@ -2958,11 +2959,10 @@ export default function Graph({
                   editorMode.groupId,
                   draft,
                 );
-                if (kind === "concept") return changeKind(nextBundle, editorMode.groupId);
+                if (kind === "concept") return changeKind(nextBundle, editorMode.groupId, false, true);
                 const res = await onSaveBundle(nextBundle);
                 if (res.ok) {
                   cleanupRemovedAttachments(bundle, nextBundle);
-                  setEditorMode(null);
                 }
                 return res;
               }}
@@ -3007,6 +3007,7 @@ export default function Graph({
                 );
                 const old = model.conceptById.get(editorMode.conceptId)!;
                 let nextMoves = moves;
+                let createdGroupId: string | undefined;
                 if (draft.newGroupName || draft.groupId !== (old.subgroupId ?? old.groupId)) {
                   const point = insertionPoint(draft.newGroupName ? "" : draft.groupId);
                   nextBundle = settleEdit(place(nextBundle, old.id, point), model, old.id);
@@ -3014,6 +3015,7 @@ export default function Graph({
                   // move, leaving the new group available at the same spot.
                   if (draft.newGroupName) {
                     const newGroup = nextBundle.subject.groups.at(-1)!;
+                    createdGroupId = newGroup.id;
                     const before = place({
                       ...pin(bundle, model),
                       subject: { ...bundle.subject, groups: [...bundle.subject.groups, newGroup] },
@@ -3021,12 +3023,12 @@ export default function Graph({
                     nextMoves = recordMove(noMoves, before);
                   } else nextMoves = recordMove(moves, bundle);
                 }
-                if (kind === "group") return changeKind(nextBundle, old.id);
+                if (kind === "group") return changeKind(nextBundle, old.id, false, true);
                 const res = await onSaveBundle(nextBundle, nextMoves);
                 if (res.ok) {
                   onNodeSaved();
                   cleanupRemovedAttachments(bundle, nextBundle);
-                  setEditorMode(null);
+                  return { ...res, createdGroupId };
                 }
                 return res;
               }}

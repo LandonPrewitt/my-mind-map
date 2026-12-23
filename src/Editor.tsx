@@ -2,6 +2,8 @@ import type { NodePreview } from "./engine/nodePreview";
 import type { NodeMeaning } from "./schema";
 import { AnimatePresence, motion, type Transition } from "motion/react";
 import {
+  useCallback,
+  useEffect,
   useId,
   useLayoutEffect,
   useMemo,
@@ -11,6 +13,19 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
+import {
+  classifyAutoSaveDelay,
+  createAutoSaveScheduler,
+  normalizeConceptDraft,
+  normalizeGroupDraft,
+  serializeEntityDraft,
+  validateAutoSaveDraft,
+  type AutoSaveSaveResult,
+  type AutoSaveScheduler,
+  type AutoSaveStatus,
+  type DraftValidation,
+  type NormalizedEntityDraft,
+} from "./engine/autoSave";
 import { parseParentTags } from "./engine/tagLookup";
 import { ParentTagsInput } from "./ParentTagsInput";
 import type { ConceptView, GraphEntity, GraphModel, TaxonomyTree } from "./engine/graphModel";
@@ -100,10 +115,12 @@ function EditorForm({
 function FormHeader({
   heading,
   onCancel,
+  cancelLabel = "Cancel",
   cancelDisabled,
 }: {
   heading: ReactNode;
   onCancel: () => void;
+  cancelLabel?: string;
   cancelDisabled?: boolean;
 }) {
   return (
@@ -114,7 +131,7 @@ function FormHeader({
       <div className="flex shrink-0 items-center gap-1">
         <IconButton
           icon={XIcon}
-          label="Cancel"
+          label={cancelLabel}
           variant="ghost"
           size="sm"
           disabled={cancelDisabled}
@@ -501,20 +518,183 @@ function useEndpointOptions(model: GraphModel): SelectItems {
 /* Concept / new node                                                         */
 /* ------------------------------------------------------------------------- */
 
-/** Runs a delete action from Graph, showing its errors in the form. */
-function useRunAction(disabled: boolean, setErrors: (errors: string[]) => void) {
-  return async function run(action: EditorAction) {
-    if (disabled) return;
-    try {
-      const result = await action();
-      if (result && !result.ok) setErrors(result.errors ?? ["Could not update node."]);
-    } catch (error) {
-      setErrors([String(error)]);
-    }
-  };
+type NodeKind = "concept" | "group";
+
+/** Subtle inline hint shown on a required field while temporarily empty during auto-save. */
+function RequiredHint({ show }: { show: boolean }) {
+  return (
+    <AnimatePresence initial={false}>
+      {show && (
+        <motion.span
+          key="required"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={fluid}
+          className="text-[11px] font-medium text-danger-soft"
+        >
+          Required
+        </motion.span>
+      )}
+    </AnimatePresence>
+  );
 }
 
-type NodeKind = "concept" | "group";
+/** Static (non-clickable) check glyph for the auto-save status indicator. */
+function StaticCheckIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={cn("size-3.5 shrink-0", className)}
+    >
+      <path d="M20 6 9 17l-5-5" />
+    </svg>
+  );
+}
+
+/** Subtle live auto-save status shown in the footer when editing existing nodes/groups. */
+function AutoSaveIndicator({
+  status,
+  validation,
+}: {
+  status: AutoSaveStatus;
+  validation: DraftValidation;
+}) {
+  const key =
+    status === "pending" || status === "saving"
+      ? "saving"
+      : status === "invalid"
+        ? "invalid"
+        : status === "error"
+          ? "error"
+          : status === "saved"
+            ? "saved"
+            : "idle";
+
+  const label =
+    key === "saving"
+      ? "Saving…"
+      : key === "invalid"
+        ? !validation.valid && validation.reason === "new-group-name-required"
+          ? "Group name required"
+          : "Name required"
+        : key === "error"
+          ? "Not saved"
+          : "Saved";
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      data-autosave-status={status}
+      className="flex min-h-[22px] items-center"
+    >
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.span
+          key={key}
+          initial={{ opacity: 0, y: 2 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -2 }}
+          transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+          className={cn(
+            "inline-flex items-center gap-1.5 font-sans text-xs font-medium",
+            key === "saved" && "text-accent",
+            key === "idle" && "text-muted/80",
+            key === "saving" && "text-muted",
+            (key === "invalid" || key === "error") && "text-danger-soft",
+          )}
+        >
+          {key === "saving" ? (
+            <span
+              aria-hidden="true"
+              className="size-1.5 rounded-full bg-accent animate-pulse"
+            />
+          ) : key === "saved" || key === "idle" ? (
+            <StaticCheckIcon />
+          ) : (
+            <span aria-hidden="true" className="size-1.5 rounded-full bg-danger-soft" />
+          )}
+          <span>{label}</span>
+        </motion.span>
+      </AnimatePresence>
+    </div>
+  );
+}
+
+/** Coordinates debounced/immediate auto-save and flush-on-close/unmount for existing nodes and groups. */
+function useEntityAutoSave({
+  enabled,
+  busy,
+  snapshot,
+  validation,
+  onSave,
+}: {
+  enabled: boolean;
+  busy: boolean;
+  snapshot: NormalizedEntityDraft;
+  validation: DraftValidation;
+  onSave: (snapshot: NormalizedEntityDraft) => Promise<AutoSaveSaveResult<NormalizedEntityDraft>>;
+}) {
+  const [status, setStatus] = useState<AutoSaveStatus>("idle");
+  const [errors, setErrors] = useState<string[]>([]);
+  const onSaveRef = useRef(onSave);
+  onSaveRef.current = onSave;
+  const skipUnmountFlushRef = useRef(false);
+  const signature = useMemo(() => serializeEntityDraft(snapshot), [snapshot]);
+
+  const schedulerRef = useRef<AutoSaveScheduler<NormalizedEntityDraft> | null>(null);
+  if (enabled && !schedulerRef.current) {
+    schedulerRef.current = createAutoSaveScheduler<NormalizedEntityDraft>({
+      initialSnapshot: snapshot,
+      initialSignature: signature,
+      getDelay: classifyAutoSaveDelay,
+      onSave: (snap) => onSaveRef.current(snap),
+      onStatusChange: (nextStatus, nextErrors) => {
+        setStatus(nextStatus);
+        setErrors(nextErrors);
+      },
+    });
+  }
+
+  useEffect(() => {
+    if (!enabled) return;
+    schedulerRef.current?.update(snapshot, signature, validation, busy);
+  }, [enabled, snapshot, signature, validation, busy]);
+
+  const prevBusyRef = useRef(busy);
+  useEffect(() => {
+    if (enabled && prevBusyRef.current && !busy) {
+      schedulerRef.current?.notifyReady();
+    }
+    prevBusyRef.current = busy;
+  }, [enabled, busy]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const scheduler = schedulerRef.current;
+    return () => {
+      scheduler?.dispose(!skipUnmountFlushRef.current);
+      schedulerRef.current = null;
+    };
+  }, [enabled]);
+
+  const flush = useCallback(async () => {
+    if (!enabled || !schedulerRef.current) return { ok: true };
+    return schedulerRef.current.flush();
+  }, [enabled]);
+
+  const setSkipUnmountFlush = useCallback((skip: boolean) => {
+    skipUnmountFlushRef.current = skip;
+  }, []);
+
+  return { status, errors, setErrors, flush, setSkipUnmountFlush };
+}
 
 function MeaningChoice({ value, onChange, disabled, label = "Meaning" }: {
   value: NodeMeaning;
@@ -585,11 +765,15 @@ export function NodeEditorForm({
   selectName?: boolean;
   initialGroup?: string;
   onPreview?: (draft: NodePreview) => void;
-  onSave: (draft: ConceptDraft, kind: NodeKind) => Promise<{ ok: boolean; errors?: string[] }>;
+  onSave: (
+    draft: ConceptDraft,
+    kind: NodeKind,
+  ) => Promise<{ ok: boolean; errors?: string[]; createdGroupId?: string }>;
   onDelete?: () => Promise<{ ok: boolean; errors?: string[] }>;
   onCancel: () => void;
 }) {
   const confirm = useConfirm();
+  const isAutoSave = Boolean(concept);
   const [kind, setKind] = useState<NodeKind>("concept");
   const [meaning, setMeaning] = useState<NodeMeaning>(concept?.meaning ?? "concept");
   const [newGroupMeaning, setNewGroupMeaning] = useState<NodeMeaning>("concept");
@@ -626,9 +810,106 @@ export function NodeEditorForm({
   const [detailsOpen, setDetailsOpen] = useState(false);
 
   const [saving, setSaving] = useState(false);
-  const [errors, setErrors] = useState<string[]>([]);
+  const [deleting, setDeleting] = useState(false);
+  const [manualErrors, setManualErrors] = useState<string[]>([]);
 
-  const disabled = saving || busy || !canEdit;
+  const normalizedDraft = useMemo(
+    () =>
+      normalizeConceptDraft({
+        kind,
+        meaning,
+        name,
+        aliases,
+        groupId,
+        newGroupName,
+        newGroupMeaning,
+        definition,
+        questionPrompt,
+        questionAnswer,
+        sources: linksDraft.links,
+        attachments: attachmentsDraft.attachments,
+        visuals,
+        parentTags,
+      }),
+    [
+      kind,
+      meaning,
+      name,
+      aliases,
+      groupId,
+      newGroupName,
+      newGroupMeaning,
+      definition,
+      questionPrompt,
+      questionAnswer,
+      linksDraft.links,
+      attachmentsDraft.attachments,
+      visuals,
+      parentTags,
+    ],
+  );
+
+  const validation = useMemo(
+    () =>
+      validateAutoSaveDraft({
+        name,
+        isNewParentGroup: groupId === "__new__",
+        newGroupName,
+        uploadingCount: attachmentsDraft.uploadingCount,
+      }),
+    [name, groupId, newGroupName, attachmentsDraft.uploadingCount],
+  );
+
+  const autoSave = useEntityAutoSave({
+    enabled: isAutoSave && canEdit,
+    busy,
+    snapshot: normalizedDraft,
+    validation,
+    onSave: async (snap) => {
+      const draft: ConceptDraft = {
+        meaning: snap.meaning,
+        newGroupMeaning: snap.newGroupMeaning,
+        name: snap.name,
+        aliases: snap.aliases,
+        groupId: snap.groupId,
+        newGroupName: snap.newGroupName || undefined,
+        definition: snap.definition,
+        studyQuestion: snap.studyQuestion,
+        sources: snap.sources,
+        attachments: snap.attachments,
+        visuals: snap.visuals,
+        parentTags: snap.parentTags,
+      };
+      const res = await onSave(draft, snap.kind);
+      if (res.ok) {
+        attachmentsDraft.markSaved();
+        if (res.createdGroupId) {
+          setGroupId(res.createdGroupId);
+          setNewGroupName("");
+          const savedSnapshot: NormalizedEntityDraft = {
+            ...snap,
+            groupId: res.createdGroupId,
+            newGroupName: "",
+            newGroupMeaning: "concept",
+          };
+          return {
+            ok: true,
+            savedSnapshot,
+            savedSignature: serializeEntityDraft(savedSnapshot),
+          };
+        }
+        return { ok: true };
+      }
+      if (snap.kind !== "concept" && (!res.errors || res.errors.length === 0)) {
+        setKind("concept");
+      }
+      return { ok: false, errors: res.errors };
+    },
+  });
+
+  const errors = isAutoSave ? autoSave.errors : manualErrors;
+  const setErrors = isAutoSave ? autoSave.setErrors : setManualErrors;
+  const disabled = isAutoSave ? deleting || !canEdit : saving || busy || !canEdit;
 
   const groupOptions = useMemo<SelectItems>(
     () => [
@@ -639,13 +920,24 @@ export function NodeEditorForm({
     [model, isGroup],
   );
 
-  function handleCancel() {
+  async function handleClose() {
+    if (isAutoSave) {
+      await autoSave.flush();
+    }
     attachmentsDraft.cleanupUnsaved();
     onCancel();
   }
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (isAutoSave) {
+      if (!validation.valid) {
+        validationErrors(e.currentTarget);
+        return;
+      }
+      await handleClose();
+      return;
+    }
     if (disabled || attachmentsDraft.uploadingCount > 0) return;
     setErrors([]);
 
@@ -703,10 +995,12 @@ export function NodeEditorForm({
       danger: true,
     });
     if (!ok) return;
-    setSaving(true);
+    autoSave.setSkipUnmountFlush(true);
+    setDeleting(true);
     const res = await onDelete();
-    setSaving(false);
+    setDeleting(false);
     if (!res.ok) {
+      autoSave.setSkipUnmountFlush(false);
       setErrors(res.errors ?? ["Could not delete node."]);
     }
   }
@@ -795,8 +1089,16 @@ export function NodeEditorForm({
   );
 
   return (
-    <EditorForm onSubmit={handleSubmit} onPaste={attachmentsDraft.handlePaste} inert={busy || saving}>
-      <FormHeader heading={concept ? "Edit node" : "New node"} onCancel={handleCancel} />
+    <EditorForm
+      onSubmit={handleSubmit}
+      onPaste={attachmentsDraft.handlePaste}
+      inert={isAutoSave ? deleting : busy || saving}
+    >
+      <FormHeader
+        heading={concept ? "Edit node" : "New node"}
+        cancelLabel={isAutoSave ? "Close" : "Cancel"}
+        onCancel={() => void handleClose()}
+      />
       <NodeType
         meaning={meaning}
         onMeaning={setMeaning}
@@ -808,13 +1110,14 @@ export function NodeEditorForm({
         }}
       />
 
-      <Field label="Name">
+      <Field label="Name" extra={<RequiredHint show={isAutoSave && !name.trim()} />}>
         <input
           data-tour-node-name
           autoFocus={selectName}
           onFocus={selectName ? e => e.currentTarget.select() : undefined}
           className={fieldClass}
           required
+          aria-invalid={isAutoSave && !name.trim() ? "true" : undefined}
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder={isGroup ? "e.g. Model architecture" : "e.g. Attention head"}
@@ -827,10 +1130,14 @@ export function NodeEditorForm({
 
       <Reveal show={groupId === "__new__"}>
         <MeaningChoice label="Parent group meaning" value={newGroupMeaning} onChange={setNewGroupMeaning} disabled={disabled} />
-        <Field label="New parent group">
+        <Field
+          label="New parent group"
+          extra={<RequiredHint show={isAutoSave && groupId === "__new__" && !newGroupName.trim()} />}
+        >
           <input
             className={fieldClass}
             required
+            aria-invalid={isAutoSave && groupId === "__new__" && !newGroupName.trim() ? "true" : undefined}
             value={newGroupName}
             onChange={(e) => setNewGroupName(e.target.value)}
             placeholder="e.g. Harmony & chords"
@@ -854,24 +1161,42 @@ export function NodeEditorForm({
       <ErrorList errors={errors} />
 
       <FormActions>
-        <Button
-          type="submit"
-          variant="solid"
-          size="lg"
-          icon={concept ? CheckIcon : PlusIcon}
-          disabled={disabled || attachmentsDraft.uploadingCount > 0}
-        >
-          {saving ? "Saving…" : concept ? "Save changes" : isGroup ? "Create group" : "Create node"}
-        </Button>
-        {concept && canEdit && onDelete && (
-          <IconButton
-            icon={TrashIcon}
-            label="Delete node"
-            variant="danger"
+        {isAutoSave ? (
+          <>
+            <AutoSaveIndicator status={autoSave.status} validation={validation} />
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="md"
+                icon={CheckIcon}
+                disabled={deleting}
+                onClick={() => void handleClose()}
+              >
+                Done
+              </Button>
+              {canEdit && onDelete && (
+                <IconButton
+                  icon={TrashIcon}
+                  label="Delete node"
+                  variant="danger"
+                  size="md"
+                  disabled={deleting}
+                  onClick={handleDelete}
+                />
+              )}
+            </div>
+          </>
+        ) : (
+          <Button
+            type="submit"
+            variant="solid"
             size="lg"
-            disabled={saving}
-            onClick={handleDelete}
-          />
+            icon={PlusIcon}
+            disabled={disabled || attachmentsDraft.uploadingCount > 0}
+          >
+            {saving ? "Saving…" : isGroup ? "Create group" : "Create node"}
+          </Button>
         )}
       </FormActions>
     </EditorForm>
@@ -1323,61 +1648,118 @@ export function GroupEditorForm({
   const attachmentsDraft = useAttachmentsDraft(slug, group.attachments, canUpload);
   const [visuals, setVisuals] = useState(group.visuals);
 
-  const [saving, setSaving] = useState(false);
-  const [errors, setErrors] = useState<string[]>([]);
+  const [deleting, setDeleting] = useState(false);
 
-  const disabled = busy || saving || !canEdit;
-  const run = useRunAction(disabled, setErrors);
+  const normalizedDraft = useMemo(
+    () =>
+      normalizeGroupDraft({
+        kind,
+        meaning,
+        name,
+        aliases,
+        definition,
+        questionPrompt,
+        questionAnswer,
+        sources: linksDraft.links,
+        attachments: attachmentsDraft.attachments,
+        visuals,
+        parentTags,
+      }),
+    [
+      kind,
+      meaning,
+      name,
+      aliases,
+      definition,
+      questionPrompt,
+      questionAnswer,
+      linksDraft.links,
+      attachmentsDraft.attachments,
+      visuals,
+      parentTags,
+    ],
+  );
 
-  function handleCancel() {
+  const validation = useMemo(
+    () =>
+      validateAutoSaveDraft({
+        name,
+        uploadingCount: attachmentsDraft.uploadingCount,
+      }),
+    [name, attachmentsDraft.uploadingCount],
+  );
+
+  const autoSave = useEntityAutoSave({
+    enabled: canEdit,
+    busy,
+    snapshot: normalizedDraft,
+    validation,
+    onSave: async (snap) => {
+      const res = await onSave(
+        {
+          meaning: snap.meaning,
+          name: snap.name,
+          aliases: snap.aliases,
+          definition: snap.definition || undefined,
+          studyQuestion: snap.studyQuestion,
+          sources: snap.sources,
+          attachments: snap.attachments,
+          visuals: snap.visuals,
+          parentTags: snap.parentTags,
+        },
+        snap.kind,
+      );
+      if (res.ok) {
+        attachmentsDraft.markSaved();
+        return { ok: true };
+      }
+      if (snap.kind !== "group" && (!res.errors || res.errors.length === 0)) {
+        setKind("group");
+      }
+      return { ok: false, errors: res.errors };
+    },
+  });
+
+  const errors = autoSave.errors;
+  const setErrors = autoSave.setErrors;
+  const disabled = deleting || !canEdit;
+
+  async function handleClose() {
+    await autoSave.flush();
     attachmentsDraft.cleanupUnsaved();
     onCancel();
   }
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (disabled || attachmentsDraft.uploadingCount > 0) return;
-    setErrors([]);
-    const invalid = validationErrors(e.currentTarget);
-    if (invalid.length) {
-      setErrors(invalid);
+    if (!validation.valid) {
+      validationErrors(e.currentTarget);
       return;
     }
-    const committedLinks = linksDraft.commitLinks();
-    if (!committedLinks.ok) {
-      setErrors([committedLinks.error]);
-      return;
-    }
+    await handleClose();
+  }
 
-    setSaving(true);
-    const res = await onSave({
-      meaning,
-      name,
-      aliases: aliases
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean),
-      definition: definition.trim() || undefined,
-      studyQuestion:
-        questionPrompt.trim() && questionAnswer.trim()
-          ? { prompt: questionPrompt, answer: questionAnswer }
-          : undefined,
-      sources: committedLinks.links,
-      attachments: attachmentsDraft.attachments,
-      visuals,
-      parentTags: parseParentTags(parentTags),
-    }, kind);
-    setSaving(false);
-    if (res.ok) {
-      attachmentsDraft.markSaved();
-    } else {
-      setErrors(res.errors ?? ["Could not save group."]);
+  async function handleDelete() {
+    if (disabled) return;
+    autoSave.setSkipUnmountFlush(true);
+    setDeleting(true);
+    try {
+      const result = await onDelete();
+      if (!result?.ok) {
+        autoSave.setSkipUnmountFlush(false);
+        if (result && result.errors?.length) setErrors(result.errors);
+      }
+    } catch (error) {
+      autoSave.setSkipUnmountFlush(false);
+      setErrors([String(error)]);
+    } finally {
+      setDeleting(false);
     }
   }
 
   return (
-    <EditorForm onSubmit={handleSubmit} onPaste={attachmentsDraft.handlePaste} inert={busy || saving}>
-      <FormHeader heading={"Edit node"} onCancel={handleCancel} />
+    <EditorForm onSubmit={handleSubmit} onPaste={attachmentsDraft.handlePaste} inert={deleting}>
+      <FormHeader heading={"Edit node"} cancelLabel="Close" onCancel={() => void handleClose()} />
       <NodeType
         meaning={meaning}
         onMeaning={setMeaning}
@@ -1389,8 +1771,14 @@ export function GroupEditorForm({
         }}
       />
 
-      <Field label="Name">
-        <input className={fieldClass} required value={name} onChange={(e) => setName(e.target.value)} />
+      <Field label="Name" extra={<RequiredHint show={!name.trim()} />}>
+        <input
+          className={fieldClass}
+          required
+          aria-invalid={!name.trim() ? "true" : undefined}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
       </Field>
 
       <MarkdownField
@@ -1472,25 +1860,29 @@ export function GroupEditorForm({
       <ErrorList errors={errors} />
 
       <FormActions>
-        <Button
-          type="submit"
-          variant="solid"
-          size="lg"
-          icon={CheckIcon}
-          disabled={disabled || attachmentsDraft.uploadingCount > 0}
-        >
-          {saving ? "Saving…" : "Save changes"}
-        </Button>
-        {canEdit && (
-          <IconButton
-            icon={TrashIcon}
-            label="Delete group"
-            variant="danger"
-            size="lg"
-            disabled={disabled}
-            onClick={() => run(onDelete)}
-          />
-        )}
+        <AutoSaveIndicator status={autoSave.status} validation={validation} />
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="md"
+            icon={CheckIcon}
+            disabled={deleting}
+            onClick={() => void handleClose()}
+          >
+            Done
+          </Button>
+          {canEdit && (
+            <IconButton
+              icon={TrashIcon}
+              label="Delete group"
+              variant="danger"
+              size="md"
+              disabled={disabled}
+              onClick={() => void handleDelete()}
+            />
+          )}
+        </div>
       </FormActions>
     </EditorForm>
   );

@@ -27,6 +27,7 @@ import {
   type NormalizedEntityDraft,
 } from "./engine/autoSave";
 import { shouldExitEditModeOnEscape } from "./engine/editorShortcuts";
+import { hasBlockingOverlay } from "./lib/overlays";
 import { parseParentTags } from "./engine/tagLookup";
 import { ParentTagsInput } from "./ParentTagsInput";
 import type { ConceptView, GraphEntity, GraphModel, TaxonomyTree } from "./engine/graphModel";
@@ -81,20 +82,6 @@ const fieldClass = cn(
 const textareaClass = cn(fieldClass, "resize-y");
 /** Select triggers sized to line up with the text inputs. */
 const selectClass = "h-[38px] w-full rounded-lg bg-canvas font-normal";
-
-const BLOCKING_OVERLAY_SELECTOR =
-  '[aria-modal="true"], [role="dialog"], [role="alertdialog"], [role="listbox"], [role="combobox"][aria-expanded="true"]';
-
-function hasBlockingOverlay(target: EventTarget | null): boolean {
-  if (document.querySelector(BLOCKING_OVERLAY_SELECTOR)) return true;
-  if (
-    target instanceof Element &&
-    target.closest('[data-inline-editing="true"], [aria-label="App tour"]')
-  ) {
-    return true;
-  }
-  return false;
-}
 
 /**
  * The animated form that replaces the inspector content in edit mode. Pass `onEscape` only

@@ -1,7 +1,9 @@
 import {
   memo,
   useCallback,
+  useEffect,
   useLayoutEffect,
+  useRef,
   useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -14,6 +16,7 @@ import { RichMarkdownEditor } from "./components/RichMarkdownEditor";
 import { CheckIcon } from "./components/icons/check";
 import { XIcon } from "./components/icons/x";
 import { IconButton } from "./components/ui/IconButton";
+import { shouldExitEditModeOnEscape } from "./engine/editorShortcuts";
 import {
   canStartInlineEdit,
   expandButtonPosition,
@@ -23,6 +26,7 @@ import {
   shouldSaveInlineDescription,
 } from "./engine/nodeExpansion";
 import { cn } from "./lib/cn";
+import { hasBlockingOverlay } from "./lib/overlays";
 import { isMac } from "./lib/platform";
 import { contrast } from "./NodeFace";
 import type { Point } from "./schema";
@@ -258,6 +262,24 @@ export const InlineDescriptionCard = memo(function InlineDescriptionCard({
       setError(res.errors?.join(" ") || "Could not save description.");
     }
   }, [saving, onSaveDefinition, draft, definition, id, closeEditor]);
+
+  // Escape also saves after the cursor has left the box, such as after a click on the grid.
+  // Listening on document runs before the map's own Escape, which would close the box unsaved.
+  const saveRef = useRef(handleSave);
+  saveRef.current = handleSave;
+  useEffect(() => {
+    if (!editing) return;
+    function onEscape(e: KeyboardEvent) {
+      if (!shouldExitEditModeOnEscape(e, {
+        disabled: false,
+        hasBlockingOverlay: hasBlockingOverlay(e.target),
+      })) return;
+      e.preventDefault();
+      void saveRef.current();
+    }
+    document.addEventListener("keydown", onEscape);
+    return () => document.removeEventListener("keydown", onEscape);
+  }, [editing]);
 
   const handleKeyDown = useCallback(
     (e: ReactKeyboardEvent<HTMLDivElement>) => {

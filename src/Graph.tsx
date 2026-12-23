@@ -1,7 +1,7 @@
 import { convertNode, hasChildren, previewNode, type NodePreview } from "./engine/nodePreview";
 import { viewHistory } from "./engine/viewHistory";
 import { AppearanceSettings } from "./AppearanceSettings";
-import { MeaningIcon, NodeFace, Decoration, TextureDefs, borderStroke, contrast, dimmedOpacity, edgeOpacity, highlightNode, nodeOpacity, outline } from "./NodeFace";
+import { MeaningIcon, NodeFace, Decoration, TextureDefs, borderStroke, contrast, dimmedOpacity, edgeOpacity, highlightNode, nodeOpacity, outline, lightModeStyle } from "./NodeFace";
 import { estimateText, mapFonts, useMapFont } from "./mapFonts";
 import type { Appearance } from "./schema/appearance";
 import {
@@ -2535,7 +2535,16 @@ export default function Graph({
                       ? 2.4
                       : Math.max(0.9, 2.2 - d * 0.35)
               }
-              className={moving ? "cursor-pointer" : boxRectClass}
+              style={lightModeStyle({
+                edge: color,
+                width: isSelectedBox ? 4 : isNeighborBox ? 3.2 : Math.max(1.6, 2.6 - d * 0.35),
+                wash: isSelectedBox ? 0.34 : Math.min(0.26, 0.16 + d * 0.04),
+              })}
+              className={cn(
+                moving ? "cursor-pointer" : boxRectClass,
+                preview?.target !== box.id && !isDissolving && style.border !== "none" && "light-edge",
+                !isDissolving && style.fill !== "none" && "light-wash",
+              )}
             />
             {isDissolving && (
               <path

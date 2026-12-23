@@ -1,4 +1,6 @@
-import { memo } from "react";
+import { memo, type CSSProperties } from "react";
+import { lightEdge, luminance } from "./lib/color";
+import { cn } from "./lib/cn";
 import { measureText } from "./mapFonts";
 import type { MapFontId, NodeStyle } from "./schema/appearance";
 
@@ -10,11 +12,16 @@ export function borderStroke(border: NodeStyle["border"], color: string, highlig
 }
 
 export function contrast(color: string) {
-  const [r, g, b] = [1, 3, 5].map((i) => {
-    const v = parseInt(color.slice(i, i + 2), 16) / 255;
-    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? "#000" : "#fff";
+  return luminance(color) > 0.179 ? "#000" : "#fff";
+}
+
+/** Values the light-edge and light-wash classes in index.css use in light mode only. */
+export function lightModeStyle(vars: { edge?: string; width?: number; wash?: number }): CSSProperties {
+  return {
+    "--light-edge": vars.edge && lightEdge(vars.edge),
+    "--light-edge-width": vars.width,
+    "--light-wash": vars.wash,
+  } as CSSProperties;
 }
 
 // Share tiles across all visible nodes, including during pan and zoom.
@@ -284,6 +291,8 @@ export const NodeFace = memo(function NodeFace({
         d={path}
         fill={color}
         fillOpacity={solid ? 1 : style.fill === "wash" ? (unresolved ? 0.08 : 0.13) : 0}
+        className={!solid && style.fill === "wash" ? "light-wash" : undefined}
+        style={lightModeStyle({ wash: unresolved ? 0.28 : 0.42 })}
       />
       <Decoration
         {...{ style, meaning, prefix, ink }}
@@ -297,7 +306,11 @@ export const NodeFace = memo(function NodeFace({
         fill="none"
         {...strokeProps}
         strokeWidth={current ? 5 : highlighted ? 3.5 : 1.6}
-        className="transition-[stroke-width,stroke] duration-200 group-hover/node:stroke-ink group-hover/node:[stroke-width:4px] group-focus-visible/node:stroke-ink group-focus-visible/node:[stroke-width:4px]"
+        style={lightModeStyle({ edge: color, width: 2.4 })}
+        className={cn(
+          strokeProps.stroke === color && "light-edge",
+          "transition-[stroke-width,stroke] duration-200 group-hover/node:stroke-ink group-hover/node:[stroke-width:4px] group-focus-visible/node:stroke-ink group-focus-visible/node:[stroke-width:4px]",
+        )}
       />
       {unresolved && (
         <circle

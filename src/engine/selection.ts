@@ -63,6 +63,20 @@ export function confirmDialogKeyAction(
   return null;
 }
 
+export type QuickDeleteState = {
+  canDelete: boolean;
+  isInlineTitleEditing: boolean;
+};
+
+export function quickDeleteTarget<T extends { id: string; name: string }>(
+  selectedId: string,
+  entityById: ReadonlyMap<string, T>,
+  state: QuickDeleteState,
+): T | null {
+  if (!state.canDelete || state.isInlineTitleEditing || !selectedId) return null;
+  return entityById.get(selectedId) ?? null;
+}
+
 export function selectedEntityId(chosen: string, tag: string, selectedGroupId: string): string {
   return tag ? selectedGroupId : chosen;
 }

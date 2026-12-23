@@ -8,6 +8,7 @@ import {
   clusterClickAction,
   doubleClickTarget,
   isUnconnectedPair,
+  quickDeleteTarget,
   selectedEntityId,
   shouldTriggerBackspaceDelete,
   toggleConcept,
@@ -707,6 +708,10 @@ export default function Graph({
   const copyId = selectedEntityId(chosen, tag, selectedGroupId);
   const canCopy = !!copyId && !pathMode && !editorMode && !busy && !gesture.preview;
   const canDelete = canModifyMap && !pathMode && !!copyId && model.entityById.has(copyId);
+  const deleteTarget = quickDeleteTarget(copyId, model.entityById, {
+    canDelete,
+    isInlineTitleEditing: !!inlineTitleEdit,
+  });
   function copySelection() {
     if (!canCopy || gesture.drag.current) return;
     try {
@@ -2711,6 +2716,29 @@ export default function Graph({
             }}
           />
         )}
+        <AnimatePresence mode="popLayout" initial={false}>
+          {deleteTarget && (
+            <motion.span
+              key="delete-selection"
+              className="inline-flex"
+              initial={{ opacity: 0, scale: 0.85 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.85 }}
+              transition={{ duration: 0.18 }}
+            >
+              <IconButton
+                icon={TrashIcon}
+                label={`Delete ${deleteTarget.name}`}
+                tooltip={`Delete ${deleteTarget.name} (Backspace)`}
+                aria-keyshortcuts="Backspace"
+                variant="ghost"
+                tooltipSide="bottom"
+                className="enabled:hover:bg-danger-soft/10 enabled:hover:text-danger-soft"
+                onClick={() => { void deleteSelection(); }}
+              />
+            </motion.span>
+          )}
+        </AnimatePresence>
         <IconButton
           icon={RouteIcon}
           data-tour-path
@@ -2873,7 +2901,7 @@ export default function Graph({
         )}
       </AnimatePresence>
     </>
-  ), [...stillDeps, searchOpen, packed, appearance, onChangeAppearance]);
+  ), [...stillDeps, searchOpen, packed, appearance, onChangeAppearance, deleteTarget]);
   const pathBar = useMemo(() => (
     <>
       <AnimatePresence initial={false}>

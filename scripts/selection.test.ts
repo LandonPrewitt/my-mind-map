@@ -5,6 +5,7 @@ import {
   confirmDialogKeyAction,
   doubleClickTarget,
   isUnconnectedPair,
+  quickDeleteTarget,
   selectedEntityId,
   shouldTriggerBackspaceDelete,
   toggleConcept,
@@ -202,4 +203,40 @@ test("confirm dialog arrow keys switch focus between Cancel and Confirm in all d
   assert.equal(confirmDialogKeyAction({ key: "ArrowRight", shiftKey: true }, undefined, "cancel"), null);
   assert.equal(confirmDialogKeyAction({ key: "ArrowLeft", isComposing: true }, undefined, "confirm"), null);
   assert.equal(confirmDialogKeyAction({ key: "ArrowLeft", defaultPrevented: true }, undefined, "confirm"), null);
+});
+
+test("quickDeleteTarget returns the selected entity only when deletable and not inline-editing a title", () => {
+  const entities = new Map([
+    ["node-1", { id: "node-1", name: "Attention" }],
+    ["group-1", { id: "group-1", name: "Transformers" }],
+  ]);
+
+  assert.deepEqual(
+    quickDeleteTarget("node-1", entities, { canDelete: true, isInlineTitleEditing: false }),
+    { id: "node-1", name: "Attention" },
+  );
+  assert.deepEqual(
+    quickDeleteTarget("group-1", entities, { canDelete: true, isInlineTitleEditing: false }),
+    { id: "group-1", name: "Transformers" },
+  );
+
+  // Hidden when not deletable (e.g. read-only, packed, path mode, editor open, dragging)
+  assert.equal(
+    quickDeleteTarget("node-1", entities, { canDelete: false, isInlineTitleEditing: false }),
+    null,
+  );
+  // Hidden while inline-editing a new node title
+  assert.equal(
+    quickDeleteTarget("node-1", entities, { canDelete: true, isInlineTitleEditing: true }),
+    null,
+  );
+  // Hidden when nothing or an unknown id is selected
+  assert.equal(
+    quickDeleteTarget("", entities, { canDelete: true, isInlineTitleEditing: false }),
+    null,
+  );
+  assert.equal(
+    quickDeleteTarget("missing", entities, { canDelete: true, isInlineTitleEditing: false }),
+    null,
+  );
 });

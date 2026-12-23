@@ -43,7 +43,8 @@ function reload(bundle: DatasetBundle) {
 
 test("move a subtree across roots, reject cycles, and detach to canvas", () => {
   const model = reload(fixture);
-  assert.equal(dropTarget(model, members(model, "empty"), { x: 12, y: 20 }), "inner");
+  assert.equal(dropTarget(model, members(model, "empty"), { x: 12, y: -30 }), "inner");
+  assert.equal(dropTarget(model, members(model, "empty"), { x: 12, y: 20 }), "leaf");
   const delta = { x: 690, y: 0 };
   assert.equal(moveEntity(fixture, model, "outer", "inner", delta), fixture);
   const moved = moveEntity(fixture, model, "middle", "empty", delta);

@@ -52,25 +52,25 @@ export function litContainers(groups: Group[], litIds: Iterable<string>, selecte
 }
 
 export function dropTarget(model: GraphModel, moving: Set<string>, p: Point) {
+  const concept = [...model.concepts].reverse().find(c => {
+    if (moving.has(c.id)) return false;
+    const b = model.boundsById.get(c.id);
+    return !!b && Math.abs(b.center.x - p.x) <= b.halfW && Math.abs(b.center.y - p.y) <= b.halfH;
+  });
+  if (concept) return concept.id;
   const container = [...model.containers].reverse().find(box =>
     !moving.has(box.id) && Math.abs(box.center.x - p.x) <= box.width / 2 &&
     Math.abs(box.center.y - p.y) <= box.height / 2
   );
-  if (container) return container.id;
-  const concept = [...model.concepts].reverse().find(c => {
-    if (c.groupId || moving.has(c.id)) return false;
-    const b = model.boundsById.get(c.id);
-    return !!b && Math.abs(b.center.x - p.x) <= b.halfW && Math.abs(b.center.y - p.y) <= b.halfH;
-  });
-  return concept?.id ?? "";
+  return container?.id ?? "";
 }
 
-/** Returns the parent group ID that will automatically dissolve into a standalone node if `id` moves to `target`. */
+/** Returns the parent group ID that will automatically dissolve into an individual node if `id` moves to `target`. */
 export function willDissolveGroup(model: GraphModel, id: string, target: string): string {
   const tree = groupTree(model.subject.groups);
   const concept = model.conceptById.get(id);
   const sourceParent = concept ? (concept.subgroupId ?? concept.groupId) : (tree.get(id)?.parent ?? "");
-  if (!sourceParent || sourceParent === target) return "";
+  if (!sourceParent || sourceParent === target || members(model, id).has(target)) return "";
   const entry = tree.get(sourceParent);
   if (!entry) return "";
   const subgroupCount = entry.group.subgroups?.length ?? 0;
@@ -103,7 +103,7 @@ export function moveEntity(bundle: DatasetBundle, model: GraphModel, id: string,
   const moving = members(model, id);
   const tree = groupTree(bundle.subject.groups);
   const isConceptTarget = !!target && !tree.has(target)
-    && bundle.concepts.concepts.some(c => c.id === target && !c.groupId);
+    && bundle.concepts.concepts.some(c => c.id === target);
   if (moving.has(target) || (target && !tree.has(target) && !isConceptTarget)) return bundle;
   const dissolving = willDissolveGroup(model, id, target);
   let next = structuredClone(pin(bundle, model));
@@ -134,7 +134,8 @@ export function moveEntity(bundle: DatasetBundle, model: GraphModel, id: string,
   if (isConceptTarget) {
     const targetPos = model.boundsById.get(target)!.center;
     const idCenter = model.boundsById.get(id)!.center;
-    const { top, pad } = padding(0);
+    const targetDepth = model.conceptById.get(target)!.groupPathIds.length;
+    const { top, pad } = padding(targetDepth);
     effectiveDelta = {
       x: targetPos.x - idCenter.x,
       y: targetPos.y + (top - pad) / 2 - idCenter.y,

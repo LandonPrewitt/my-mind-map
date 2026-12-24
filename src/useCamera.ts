@@ -1,4 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { OVERVIEW_ZOOM } from "./engine/labelFit";
+import { createLiveZoom } from "./MapName";
 
 type Camera = { x: number; y: number; k: number };
 export const overscan = 96;
@@ -24,6 +26,7 @@ export function useCamera() {
   const tooltipPoint = useRef<{ x: number; y: number } | undefined>(undefined);
   const percentage = useRef<HTMLSpanElement>(null);
   const rendered = useRef(camRef.current);
+  const [liveZoom] = useState(createLiveZoom);
   const timer = useRef(0);
   const [, refresh] = useState(0);
   const cam = camRef.current;
@@ -36,11 +39,13 @@ export function useCamera() {
   function move(next: Camera | ((c: Camera) => Camera)) {
     clearTimeout(timer.current);
     camRef.current = typeof next === "function" ? next(camRef.current) : next;
+    liveZoom.set(camRef.current.k);
     refresh(n => n + 1);
   }
 
   function track(next: Camera, { w, h }: { w: number; h: number }) {
     camRef.current = next;
+    liveZoom.set(next.k);
     const base = rendered.current;
     const scale = next.k / base.k;
     if (layer.current) {
@@ -65,12 +70,14 @@ export function useCamera() {
     const dy = base.y - next.y * ratio;
     const margin = drawnMargin({ w, h });
     clearTimeout(timer.current);
-    if (scale > maxStretch || ratio > maxStretch || dx < -margin || dy < -margin ||
+    // Other names are shown from far away, so that switch needs a redraw too.
+    const switches = (next.k < OVERVIEW_ZOOM) !== (base.k < OVERVIEW_ZOOM);
+    if (switches || scale > maxStretch || ratio > maxStretch || dx < -margin || dy < -margin ||
         dx + w * ratio > w + margin || dy + h * ratio > h + margin) {
       move(next);
     } else {
       timer.current = window.setTimeout(() => move(camRef.current), 85);
     }
   }
-  return { cam, camRef, layer, grid, tooltip, tooltipPoint, percentage, move, track };
+  return { cam, camRef, layer, grid, tooltip, tooltipPoint, percentage, liveZoom, move, track };
 }

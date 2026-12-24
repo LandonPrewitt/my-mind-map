@@ -16,9 +16,9 @@ const HEIGHT = 57;
 
 const widthOf = (text: string, font: MapFontId) => measureText(text, font) ?? text.length * 0.56;
 
-/** Names change size in steps, so most zoom movements leave them untouched. */
-export function labelZoom(zoom: number) {
-  return zoom >= 0.95 ? 1 : 2 ** (Math.floor(Math.log2(zoom) * 4) / 4);
+/** Goes evenly from `near` to `far` while zooming out between two zoom levels, so nothing jumps. */
+export function betweenZooms(zoom: number, [start, end]: [number, number], near: number, far: number) {
+  return near + (far - near) * Math.min(1, Math.max(0, (start - zoom) / (start - end)));
 }
 
 function twoLines(name: string) {
@@ -83,9 +83,9 @@ export function fitBox(name: string, font: MapFontId, width: number, height: num
 export function fitLabel(name: string, font: MapFontId, zoom = 1): LabelLine[] {
   const usual = twoLines(name);
   const usualSize = usual.length > 1 ? 13.5 : 19;
-  const wanted = READABLE / labelZoom(zoom);
+  const wanted = READABLE / zoom;
   if (wanted > usualSize) {
-    const { lines, size } = choose(bestFits(name, font), wanted);
+    const { lines, size } = choose(bestFits(name, font).slice(usual.length - 1), wanted);
     if (size > usualSize) return place(lines, size * LINE_HEIGHT, () => size);
   }
   return place(usual, 15, (line) => Math.min(usualSize, 182 / widthOf(line, font)));

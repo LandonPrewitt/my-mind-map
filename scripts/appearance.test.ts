@@ -164,7 +164,7 @@ test("every icon and texture combination keeps the label centered", () => {
       );
       assert.match(
         html,
-        /text-anchor="middle" dominant-baseline="central" y="0"/,
+        /<text[^>]*dominant-baseline="central"[^>]*transform="translate\(-21\.28 0\.00\) scale\(0\.95/,
       );
       assert.equal(
         html.includes("url(#demo0" + texture + ")"),

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fitBox, fitLabel, labelZoom } from "../src/engine/labelFit";
+import { fitBox, fitLabel } from "../src/engine/labelFit";
 import { mutedColor } from "../src/lib/color";
 
 const font = "system" as Parameters<typeof fitLabel>[1];
@@ -32,9 +32,15 @@ test("names keep their usual size up close and grow when zoomed out", () => {
   assert.ok(smallest(fitLabel("Next-Token Prediction", font, 0.3)) > 1.4 * smallest(fitLabel("Next-Token Prediction", font, 1)));
 });
 
-test("small zoom movements keep the same name size", () => {
-  assert.equal(labelZoom(0.5), labelZoom(0.52));
-  assert.ok(labelZoom(0.4) <= 0.4);
+test("names grow evenly with the zoom instead of in steps", () => {
+  for (const name of names) {
+    let last = Math.max(...fitLabel(name, font, 1.2).map((line) => line.size));
+    for (let zoom = 1.2; zoom > 0.1; zoom *= 0.99) {
+      const size = Math.max(...fitLabel(name, font, zoom).map((line) => line.size));
+      assert.ok(size / last < 1.03, `${name} jumps at ${zoom}`);
+      last = size;
+    }
+  }
 });
 
 test("a name written across a box fits inside it", () => {

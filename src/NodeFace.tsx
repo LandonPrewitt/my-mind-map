@@ -2,6 +2,7 @@ import { memo, type CSSProperties } from "react";
 import { lightEdge, luminance, mutedColor } from "./lib/color";
 import { cn } from "./lib/cn";
 import { fitLabel } from "./engine/labelFit";
+import { MapName } from "./MapName";
 import { measureText } from "./mapFonts";
 import type { MapFontId, NodeStyle } from "./schema/appearance";
 
@@ -189,10 +190,10 @@ type FaceProps = {
   highlighted?: boolean;
   unresolved?: boolean;
   hideLabel?: boolean;
+  /** Fades the name out, for nodes seen from far away. */
+  fadeLabel?: boolean;
   /** Less saturated, for nodes outside the selection. */
   muted?: boolean;
-  /** Map zoom from `labelZoom`; names grow to fill the node as it gets smaller. */
-  zoom?: number;
 };
 
 export function highlightNode(inFocusView: boolean, isNeighbor: boolean, isOnPath: boolean) {
@@ -270,8 +271,8 @@ export const NodeFace = memo(function NodeFace({
   highlighted,
   unresolved,
   hideLabel,
+  fadeLabel = false,
   muted,
-  zoom = 1,
 }: FaceProps) {
   const color = muted ? mutedColor(style.color ?? inherited) : style.color ?? inherited;
   const solid = current || style.fill === "solid";
@@ -324,21 +325,18 @@ export const NodeFace = memo(function NodeFace({
           pointerEvents="none"
         />
       )}
-      {!hideLabel &&
-        fitLabel(name, font, zoom).map((line, j) => (
-          <text
-            key={j}
-            data-entity-title=""
-            textAnchor="middle"
-            dominantBaseline="central"
-            y={line.y}
-            fontWeight={current ? 700 : zoom < 0.7 ? 650 : 550}
-            fontSize={line.size}
-            fill={ink}
-          >
-            {line.text}
-          </text>
-        ))}
+      {!hideLabel && (
+        // Names grow to fill the node as it gets smaller on screen.
+        <MapName
+          name={name}
+          font={font}
+          place={(zoom) => ({ lines: fitLabel(name, font, zoom), weight: current ? 700 : zoom < 0.7 ? 650 : 550 })}
+          dominantBaseline="central"
+          fill={ink}
+          hidden={fadeLabel}
+          className={fadeLabel ? "pointer-events-none opacity-0 transition-opacity duration-150" : "transition-[opacity,font-weight] duration-150"}
+        />
+      )}
     </>
   );
 });

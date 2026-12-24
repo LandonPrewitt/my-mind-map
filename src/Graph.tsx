@@ -1,10 +1,12 @@
 import { formatTimestamp } from "./lib/dates";
 import { useStableCallback } from "./lib/useStableCallback";
-import { fitBox, labelZoom, OVERVIEW_ZOOM, SMALL_BUTTON_ZOOM } from "./engine/labelFit";
+import { betweenZooms, fitBox, OVERVIEW_ZOOM, SMALL_BUTTON_ZOOM } from "./engine/labelFit";
 import { mutedColor } from "./lib/color";
 import { convertNode, hasChildren, previewNode, type NodePreview } from "./engine/nodePreview";
 import { viewHistory } from "./engine/viewHistory";
 import { createScrollDetector } from "./engine/wheelInput";
+import { LiveZoom, MapName } from "./MapName";
+import type { NamePlace } from "./engine/nameLayout";
 import { easeZoom } from "./engine/smoothZoom";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { MeaningIcon, NodeFace, Decoration, TextureDefs, borderStroke, contrast, dimmedOpacity, edgeOpacity, highlightNode, nodeOpacity, outline, lightModeStyle } from "./NodeFace";
@@ -2571,7 +2573,7 @@ export default function Graph({
       : null;
 
   /** Where a group's name sits, so its box, name editor and description all line up. */
-  function groupHeader(box: (typeof display.containers)[number]) {
+  function groupHeader(box: (typeof display.containers)[number], zoom = cam.k) {
     const entity = display.entityById.get(box.id);
     const meaning = entity?.meaning ?? "concept";
     const style = appearance[meaning];
@@ -2582,12 +2584,13 @@ export default function Graph({
       : Math.max(8, 26 - d * 5);
     const topPad = isTop ? 62 : d === 1 ? 42 : 34;
     const canExpand = hasInlineDescription(entity);
-    const sidePad = style.tag !== "none" ? 84 : style.icon !== "none" ? 38 : nameZoom < 0.7 ? 12 : 24;
+    const sidePad = style.tag !== "none" ? 84 : style.icon !== "none" ? 38 : betweenZooms(zoom, [0.95, 0.65], 24, 12);
     // Keep the name clear of the button in the right corner; a centered name needs the same room on both sides.
-    const endPad = canExpand && !smallButtons ? Math.max(sidePad, 40) : sidePad;
+    const buttonPad = canExpand ? betweenZooms(zoom, [SMALL_BUTTON_ZOOM, 0.5], 40, 0) : 0;
+    const endPad = Math.max(sidePad, buttonPad);
     const labelWidth = box.width - endPad - (isTop ? endPad : sidePad);
     // Zoomed out, the name may use the whole header instead of its usual share.
-    const maxByHeight = isTop ? (nameZoom < 0.7 ? 52 : 36) : topPad * (nameZoom < 0.7 ? 0.86 : 0.54);
+    const maxByHeight = betweenZooms(zoom, [0.95, 0.65], isTop ? 36 : topPad * 0.54, isTop ? 52 : topPad * 0.86);
     const maxByWidth = Math.max(
       11,
       labelWidth /
@@ -2602,7 +2605,7 @@ export default function Graph({
       isTop ? 22 : Math.max(11, 17 - d * 2),
     );
     const zoomedSize =
-      (isTop ? 15 : 12.5) / nameZoom;
+      (isTop ? 15 : 12.5) / Math.min(1, zoom);
     const labelSize = Math.min(
       maxSize,
       Math.max(minSize, zoomedSize),
@@ -2612,14 +2615,32 @@ export default function Graph({
     return { meaning, style, d, isTop, rx, topPad, sidePad, labelWidth, labelSize, labelY, canExpand };
   }
 
-  const nameZoom = labelZoom(cam.k);
+  function groupNamePlace(box: (typeof display.containers)[number], zoom: number): NamePlace {
+    const { isTop, sidePad, labelSize, labelY } = groupHeader(box, zoom);
+    return {
+      lines: [{ text: box.name, size: labelSize, y: 0 }],
+      x: isTop ? 0 : -box.width / 2 + sidePad,
+      y: labelY,
+      align: isTop ? "middle" : "start",
+      weight: isTop ? 650 : 600,
+      spacing: isTop ? 0 : 0.04,
+    };
+  }
+
+  /** From far away, a top-level parent's name wrapped across its whole box. */
+  function overviewNamePlace(box: (typeof display.containers)[number], zoom: number): NamePlace {
+    const lines = fitBox(box.name, mapFont, box.width * 0.94, box.height * 0.8, 15 / zoom);
+    // Names sit on their baseline, like the ones in group headers, so the two line up when they swap.
+    return { lines: lines.map((line) => ({ ...line, y: line.y + line.size * 0.34 })), weight: 700 };
+  }
+
   // From far away, show each top-level parent's name across its whole box instead of tiny names inside it.
   const farOut = !focus && cam.k < OVERVIEW_ZOOM;
   const smallButtons = cam.k < SMALL_BUTTON_ZOOM;
   const containers = useMemo(() => !focus &&
     display.containers.map((box) => {
       const center = gesture.position(box.id, box.center);
-      const { meaning, style, d, isTop, rx, sidePad, labelSize, labelY, canExpand } = groupHeader(box);
+      const { meaning, style, d, isTop, rx, topPad, canExpand } = groupHeader(box);
       const isSelectedBox =
         selectedGroupId === box.id ||
         second === box.id ||
@@ -2709,24 +2730,25 @@ export default function Graph({
               />
             )}
             <Decoration {...{style,meaning}} prefix="map" ink="var(--ink)" x={-box.width/2} y={-box.height/2} width={box.width} groupRadius={rx}/>
-            {!farOut && inlineTitleEdit?.id !== box.id && <text
-              textAnchor={isTop ? "middle" : "start"}
-              x={isTop ? 0 : -box.width / 2 + sidePad}
+            {inlineTitleEdit?.id !== box.id && <MapName
+              name={box.name}
+              font={mapFont}
+              place={(zoom) => groupNamePlace(box, zoom)}
+              hidden={farOut}
+              appearFrom={isTop ? (zoom) => overviewNamePlace(box, zoom) : undefined}
               data-cluster={box.id}
-              data-entity-title=""
-              y={labelY}
               fill="var(--ink)"
               fillOpacity={isDissolving ? 0.72 : isTop ? 0.96 : 0.88}
-              fontSize={labelSize}
-              fontWeight={isTop ? 650 : 600}
-              letterSpacing={isTop ? undefined : "0.04em"}
-              className="cursor-pointer"
-            >
-              {box.name}
-            </text>}
+              className={cn(
+                "cursor-pointer",
+                farOut && "pointer-events-none opacity-0",
+                // The name of a top-level parent is taken over by the one drawn across its box.
+                !isTop && "transition-opacity duration-150",
+              )}
+            />}
             {canExpand && (
               // The button places itself in the corner of a 218×64 node; move that corner to the group's.
-              <g transform={`translate(${box.width / 2 - 109 - Math.max(4, rx * 0.35)} ${labelY - labelSize * 0.34 + 18})`}>
+              <g transform={`translate(${box.width / 2 - 109 - Math.max(4, rx * 0.35)} ${(topPad - box.height) / 2 + 18})`}>
                 <NodeExpandButton
                   id={box.id}
                   name={box.name}
@@ -2746,7 +2768,7 @@ export default function Graph({
       );
     }), [
     // Only outlines drawn while dragging need the exact zoom.
-    focus, display, preview, morph, appearance, mapFont, preview ? cam.k : nameZoom, smallButtons, farOut, selectedGroupId, second, multiSet, pathMode,
+    focus, display, preview, morph, appearance, mapFont, preview ? cam.k : 0, smallButtons, farOut, selectedGroupId, second, multiSet, pathMode,
     pathNodeSet, neighbors, packMoving, connectionFilter, activeContainers, expandedNodeSet, inlineTitleEdit?.id,
   ]);
 
@@ -3579,7 +3601,7 @@ export default function Graph({
               backgroundPosition: cam.x + "px " + cam.y + "px",
             }}
           />
-          <svg
+          <LiveZoom value={camera.liveZoom}><svg
             ref={camera.layer}
             role="group"
             aria-label="Interactive mind map"
@@ -3849,15 +3871,15 @@ export default function Graph({
                           highlighted={highlightNode(!!focus, isNeighbor, isOnPath) || isQuestionNode || isGroupTarget}
                           unresolved={isUnresolvedNode({ kind: "kind" in c ? c.kind : "concept", definition: c.definition })}
                           muted={dimmed}
-                          zoom={nameZoom}
-                          hideLabel={isEditingTitle || (farOut && "groupId" in c && !!c.groupId)}/>
+                          hideLabel={isEditingTitle}
+                          fadeLabel={farOut && "groupId" in c && !!c.groupId}/>
                         {isEditingTitle && inlineTitleEdit && (
                           <InlineNodeTitleInput
                             id={c.id}
                             initialValue={inlineTitleEdit.initialValue}
                             fallback={inlineTitleEdit.fallback}
                             mode={inlineTitleEdit.mode}
-                            zoom={nameZoom}
+                            zoom={Math.min(1, cam.k)}
                             font={mapFont}
                             ink={
                               current || appearance[c.meaning].fill === "solid"
@@ -3894,19 +3916,16 @@ export default function Graph({
                   );
                 });
               })()}
-              {farOut && display.containers.filter((box) => box.depth === 0 && inlineTitleEdit?.id !== box.id).map((box) => {
+              {!focus && display.containers.filter((box) => box.depth === 0 && inlineTitleEdit?.id !== box.id).map((box) => {
                 const center = gesture.position(box.id, box.center);
-                const lines = fitBox(box.name, mapFont, box.width * 0.94, box.height * 0.8, 15 / nameZoom);
                 const dimmed = activeContainers !== null && !activeContainers.has(box.id);
                 return (
-                  <g key={box.id} aria-hidden="true" opacity={dimmed ? 0.45 : 1} className="pointer-events-none">
-                    {lines.map(({ text, size, y }) => (
-                      <text key={y} textAnchor="middle" dominantBaseline="central" x={center.x} y={center.y + y}
-                        fontSize={size} fontWeight={700} fill="var(--ink)" stroke="var(--plane)"
-                        strokeWidth={size * 0.22} strokeLinejoin="round" paintOrder="stroke">
-                        {text}
-                      </text>
-                    ))}
+                  <g key={box.id} aria-hidden="true" opacity={dimmed ? 0.45 : 1} display={farOut ? undefined : "none"}
+                    transform={`translate(${center.x} ${center.y})`} className="pointer-events-none">
+                    <MapName name={box.name} font={mapFont} hidden={!farOut}
+                      place={(zoom) => overviewNamePlace(box, zoom)}
+                      appearFrom={(zoom) => groupNamePlace(box, zoom)}
+                      fill="var(--ink)" stroke="var(--plane)" strokeWidth={4.4} strokeLinejoin="round" paintOrder="stroke" />
                   </g>
                 );
               })}
@@ -3997,7 +4016,7 @@ export default function Graph({
                 </g>
               )}
             </g>
-          </svg>
+          </svg></LiveZoom>
           <AnimatePresence>
             {hovered && hoveredPoint && !preview && !expandedNodeSet.has(hovered.id) && (
               <motion.div

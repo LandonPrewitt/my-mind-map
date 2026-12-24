@@ -18,6 +18,7 @@ const face = (name: string, hideLabel = false) =>
     }),
   );
 const titleLines = (markup: string) =>
+  // Each word is drawn separately so that it can glide when the name wraps differently.
   [...markup.matchAll(/<text[^>]*data-entity-title[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
 
 test("double-click renames only from the title of an editable map", () => {
@@ -29,7 +30,7 @@ test("double-click renames only from the title of an editable map", () => {
 
 test("only the drawn title words of a node count as its title", () => {
   assert.deepEqual(titleLines(face("RAG")), ["RAG"]);
-  assert.deepEqual(titleLines(face("Retrieval augmented generation")), ["Retrieval", "augmented generation"]);
+  assert.deepEqual(titleLines(face("Retrieval augmented generation")), ["Retrieval ", "augmented ", "generation"]);
   assert.deepEqual(titleLines(face("RAG", true)), []);
 
   // Nothing but the title text carries the mark: not the box, icon or CONCEPT tag.

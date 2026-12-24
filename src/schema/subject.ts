@@ -5,6 +5,8 @@ import { NodeMeaningSchema, type NodeMeaning, NoteSchema, StudyQuestionSchema } 
 export type Subgroup = {
   color?: string;
   id: string;
+  /** Same id on every map that uses this node; see engine/sharedNodes.ts. */
+  sharedId?: string;
   meaning?: NodeMeaning;
   name: string;
   aliases?: string[];
@@ -22,6 +24,7 @@ export type Subgroup = {
 export const SubgroupSchema: z.ZodType<Subgroup> = z.lazy(() =>
   z.object({
     id: SlugSchema,
+    sharedId: SlugSchema.optional(),
     color: HexColorSchema.optional(),
     meaning: NodeMeaningSchema.optional(),
     name: z.string().min(1),
@@ -40,6 +43,7 @@ export const SubgroupSchema: z.ZodType<Subgroup> = z.lazy(() =>
 
 export const GroupSchema = z.object({
   id: SlugSchema,
+  sharedId: SlugSchema.optional(),
   meaning: NodeMeaningSchema.optional(),
   name: z.string().min(1),
   color: HexColorSchema.optional(),

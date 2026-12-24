@@ -6,6 +6,7 @@ import {
   type Preferences,
   type SubjectUserState,
 } from "../schema";
+import { sharedContents, type LibraryNode, type NodeRef, type SharedContent } from "../engine/sharedNodes";
 
 export type GraphSummary = {
   slug: string;
@@ -212,6 +213,8 @@ export type SaveGraphResult =
 export async function saveGraphBundle(
   slug: string,
   bundle: DatasetBundle,
+  /** The map as it was before this edit, so the server can tell what changed on shared nodes. */
+  before: DatasetBundle,
 ): Promise<SaveGraphResult> {
   if (cachedMode !== "disk") {
     return {
@@ -224,7 +227,7 @@ export async function saveGraphBundle(
     const res = await fetch(`/api/graphs/${encodeURIComponent(slug)}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(bundle),
+      body: JSON.stringify({ ...bundle, sharedBase: sharedContents(before) }),
     });
     const payload = (await res.json()) as {
       ok?: boolean;
@@ -247,6 +250,25 @@ export async function saveGraphBundle(
       issues: [],
     };
   }
+}
+
+/** Every node on every local map. Empty in the browser-only demo, which cannot save. */
+export async function listNodes(): Promise<LibraryNode[]> {
+  if (cachedMode !== "disk") return [];
+  const res = await fetch("/api/nodes", { cache: "no-store" });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return ((await res.json()) as { nodes: LibraryNode[] }).nodes;
+}
+
+export async function linkNode(ref: NodeRef): Promise<{ sharedId: string; content: SharedContent }> {
+  const res = await fetch("/api/nodes/link", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ slug: ref.slug, id: ref.id }),
+  });
+  const payload = await res.json();
+  if (!res.ok) throw new Error(payload.error ?? "Could not reuse that node.");
+  return payload;
 }
 
 export async function cloneGraphToLocal(
@@ -283,6 +305,9 @@ export type CreateGraphInput = {
   firstGroupName?: string;
   firstConceptName?: string;
   firstConceptDefinition?: string;
+  /** Reuse these nodes from other maps instead of making new ones. */
+  firstGroupRef?: NodeRef;
+  firstConceptRef?: NodeRef;
 };
 
 export async function createLocalGraph(

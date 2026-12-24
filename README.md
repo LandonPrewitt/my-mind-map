@@ -11,7 +11,7 @@ The animated examples let you pick out words, try different arrow directions and
 Five steps teach the grid's keyboard shortcuts: working on a node, saving, finding your way around, copying and undoing, and keys you hold while using the mouse. Press a key to light it up in the tour, or click the map first to use it for real.
 
 1. Choose **New mind map**, name the topic and press Enter. Outside the tour, **More options** lets you customize the folder, group and starter node.
-2. Double-click empty space on the grid or choose **+** in the map toolbar to create a node without opening the side panel. Type its name directly on the node and press Enter or Escape (or click away) to save, or leave it empty to default to "New node". Use the pencil to edit its properties or turn it into a group. The symbol beside its name shows whether it is a Concept or a Thing.
+2. Double-click empty space on the grid or choose **+** in the map toolbar to create a node without opening the side panel. Type its name directly on the node and press Enter or Escape (or click away) to save, or leave it empty to default to "New node". As you type, nodes from your other maps whose names start with the same text appear below; pick one with the mouse or arrow keys and Enter to reuse it (see [Nodes shared between maps](#nodes-shared-between-maps)). Use the pencil to edit its properties or turn it into a group. The symbol beside its name shows whether it is a Concept or a Thing.
 3. In **Questions**, choose **+**, type one question and select **Add question**. Write a short answer and choose **Mark answered**. Add other questions as they occur to you.
 4. Expand a question to work directly with its text. Highlight a phrase in the question or answer and choose **Node**. Repeat for the other ideas and examples. Highlight the words that connect them and choose **Link**.
 5. Select the question to see its nodes on the map. Add definitions under **Undefined nodes** or edit a node later. You can also save definitions before answering. Node definitions and group descriptions use a live rich-text Markdown editor (headings, emphasis, underline, strikethrough, lists, code, blockquotes, and links) with a formatting toolbar that highlights active styles, a saved text-size adjuster that scales both the editor and reading view, and an optional raw-Markdown source toggle.
@@ -48,6 +48,19 @@ Every top-level group gets its own color, and everything inside it shares that c
 
 Either kind of group can contain concepts, things, and nested groups. Changing a node’s meaning leaves its contents and parent in place. Existing nodes default to Concept and keep their original structure.
 
+## Nodes shared between maps
+
+A **node** is any item on a map. A **parent** (also called a group) contains other nodes, and a **child** is a single item.
+
+Every node on your local maps can be reused on any other local map. While you name a new node on the map, in **Questions**, or in the **New mind map** options, nodes whose names start with what you typed are suggested, ignoring capitals. Keep typing and press Enter to make a new node instead.
+
+- A reused node is the same node on every map. Changing its name, meaning, aliases, description, Q&A, notes, links, attachments, visuals, or tags on one map changes it on all of them.
+- Its position, color, parent, children, and connections belong to each map. A reused parent arrives as a single child node, without the nodes inside it.
+- Deleting a reused node removes it from the current map only.
+- Two nodes on one map can't have the same name, so a rename that clashes on another map is refused with a message naming that map.
+- A map already open in another window shows the change after you reload it. Saving from that window keeps the newer edits.
+- Copying and pasting a node, or cloning a map, makes independent copies. Demo nodes aren't suggested, because the demo is read-only.
+
 ## Node appearance
 
 Open **Settings** and use **Nodes** to style Concepts and Things separately across your maps. Concepts start with a small constellation over contour lines. Things start with a cube over a square grid. Both keep the name centered.
@@ -74,6 +87,7 @@ To build a new visual, add its id and name to `src/visuals/catalog.ts` and its c
 
 - **Reusable Engine (`src/`):** Subject-agnostic React + TypeScript + Vite workspace with an infinite SVG canvas, Folio reading panel, category DAG filtering, personal tag editing, guided learning paths, and automatic compound grouped layout (`elkjs`).
 - **Built-in Demo Dataset (`demo/ml-llm/`):** The Machine Learning & Large Language Models dataset is the only dataset persisted in git.
+- **Shared nodes (`src/engine/sharedNodes.ts`):** Each map stores a full copy of its nodes, so a map folder works on its own. A node used on several maps has the same `sharedId` in each, and saving one map copies the changed fields to the others (`saveWithSharing` in `vite-plugin-kg-storage.ts`).
 - **Visuals (`src/visuals/`):** The interactive pieces a node can list by id, available to every map.
 - **Local User Datasets & State (`~/.knowledge-graph/`):** All user-created mind maps and learner state are stored locally outside the git repository (overridable via `KG_DATA_DIR`):
   - `~/.knowledge-graph/graphs/<slug>/` — local subject datasets (`subject.json`, `concepts.json`, `relationships.json`, `taxonomy.json`, optional `learning-path.json` & `layout.json`)

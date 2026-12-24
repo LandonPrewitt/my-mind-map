@@ -11,7 +11,9 @@ import {
   inlineTitleKeyAction,
   type InlineTitleMode,
 } from "./engine/inlineTitle";
+import type { LibraryNode } from "./engine/sharedNodes";
 import { mapFonts } from "./mapFonts";
+import { NodeNameInput, type NamingContext } from "./NodeNameInput";
 import { labelSize } from "./NodeFace";
 import type { MapFontId } from "./schema/appearance";
 
@@ -29,7 +31,9 @@ export const InlineNodeTitleInput = memo(function InlineNodeTitleInput({
   width = 192,
   fontSize: fixedFontSize,
   align = "center",
+  here,
   onCommit,
+  onReuse,
   onCancel,
 }: {
   id: string;
@@ -42,7 +46,10 @@ export const InlineNodeTitleInput = memo(function InlineNodeTitleInput({
   /** Size of the name being replaced; by default the text shrinks to fit a node. */
   fontSize?: number;
   align?: "center" | "left";
+  here?: NamingContext;
   onCommit: (draft: string) => void;
+  /** Use a node from another map instead of naming a new one. */
+  onReuse?: (node: LibraryNode) => void;
   onCancel?: () => void;
 }) {
   const [draft, setDraft] = useState(initialValue);
@@ -113,16 +120,23 @@ export const InlineNodeTitleInput = memo(function InlineNodeTitleInput({
         onDoubleClick={stopCanvasEvent}
         onWheel={stopCanvasEvent}
       >
-        <input
+        <NodeNameInput
           ref={inputRef}
           type="text"
+          follow
+          suggest={mode === "create" && !!onReuse}
+          here={here}
+          onReuse={(node) => {
+            if (finishedRef.current) return;
+            finishedRef.current = true;
+            onReuse?.(node);
+          }}
           value={draft}
           placeholder={fallback}
           aria-label={mode === "rename" ? "Edit node name" : "New node name"}
           data-inline-title-input={id}
           data-tour-node-name=""
           spellCheck={false}
-          autoComplete="off"
           style={{
             fontFamily: mapFonts[font].family,
             fontSize,
@@ -131,8 +145,8 @@ export const InlineNodeTitleInput = memo(function InlineNodeTitleInput({
             caretColor: ink,
             textAlign: align,
           }}
-          className="w-full border-0 bg-transparent p-0 leading-tight outline-none placeholder:text-current placeholder:opacity-45"
-          onChange={(e) => setDraft(e.target.value)}
+          className="w-full rounded-none border-0 bg-transparent p-0 leading-tight outline-none focus-visible:outline-none placeholder:text-current placeholder:opacity-45"
+          onChange={setDraft}
           onKeyDown={handleKeyDown}
           onKeyUp={stopCanvasEvent}
           onBlur={(e) => commit(e.currentTarget.value)}

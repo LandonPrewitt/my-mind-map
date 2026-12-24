@@ -201,7 +201,7 @@ export default function App() {
         setSaved(true);
         setLoading(false);
         if (normalized !== bundle && source === "local") {
-          saveGraphBundle(activeSlug, normalized)
+          saveGraphBundle(activeSlug, normalized, bundle)
             .then((res) => {
               if (res.ok) {
                 listGraphs()
@@ -270,7 +270,7 @@ export default function App() {
       try {
         const nextBundle = withUniqueGroupColors(edited);
         const nextModel = await buildGraphModelWithLayout(nextBundle);
-        const res = await saveGraphBundle(loaded.slug, nextBundle);
+        const res = await saveGraphBundle(loaded.slug, nextBundle, loaded.bundle);
         if (!res.ok) {
           return {
             ok: false,

@@ -1,3 +1,5 @@
+import type { LibraryNode } from "./engine/sharedNodes";
+import { NodeNameInput } from "./NodeNameInput";
 import type { Scene } from "./TourIllustration";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
@@ -181,6 +183,7 @@ function ExtractionPanel({
     name: string;
     meaning: NodeMeaning;
     groupId: string;
+    reuse?: LibraryNode;
   }) => Promise<{ ok: boolean; errors?: string[] }>;
   onCreateRelationship: (input: {
     from: string;
@@ -191,6 +194,11 @@ function ExtractionPanel({
   }) => Promise<{ ok: boolean; errors?: string[] }>;
 }) {
   const [nodeName, setNodeName] = useState(phrase);
+  const [reuse, setReuse] = useState<LibraryNode>();
+  const here = useMemo(
+    () => ({ slug: model.subject.slug, takenNames: model.concepts.map((c) => c.name) }),
+    [model],
+  );
   const [meaning, setMeaning] = useState<NodeMeaning>("concept");
   const [groupId, setGroupId] = useState("");
   const [saving, setSaving] = useState(false);
@@ -198,6 +206,7 @@ function ExtractionPanel({
 
   useEffect(() => {
     setNodeName(phrase);
+    setReuse(undefined);
     setError("");
   }, [phrase]);
 
@@ -219,7 +228,7 @@ function ExtractionPanel({
     if (!nodeName.trim() || saving || busy) return;
     setError("");
     setSaving(true);
-    const res = await onCreateNode({ name: nodeName.trim(), meaning, groupId });
+    const res = await onCreateNode({ name: nodeName.trim(), meaning, groupId, reuse });
     setSaving(false);
     if (res.ok) onDismiss();
     else setError(res.errors?.join(" ") || "Could not create node.");
@@ -275,11 +284,21 @@ function ExtractionPanel({
 
       {mode?.kind === "node" && (
         <div className="mt-2.5 flex flex-col gap-2">
-          <input
+          <NodeNameInput
+            here={here}
+            suggest={!reuse}
+            onReuse={(node) => {
+              setReuse(node);
+              setNodeName(node.name);
+            }}
+            openOnFocus
             aria-label="New node title"
             className={fieldClass}
             value={nodeName}
-            onChange={(e) => setNodeName(e.target.value)}
+            onChange={(name) => {
+              setNodeName(name);
+              setReuse(undefined);
+            }}
             placeholder="Node title"
             onKeyDown={(e) => {
               if (e.key === "Enter") {
@@ -295,9 +314,11 @@ function ExtractionPanel({
                   key={m}
                   type="button"
                   aria-pressed={meaning === m}
+                  // A reused node keeps its own meaning.
+                  disabled={!!reuse}
                   onClick={() => setMeaning(m)}
                   className={cn(
-                    "flex-1 cursor-pointer rounded-[4px] py-1 text-xs font-medium capitalize transition",
+                    "flex-1 cursor-pointer rounded-[4px] py-1 text-xs font-medium capitalize transition disabled:cursor-default disabled:opacity-45",
                     meaning === m
                       ? "bg-accent text-on-accent"
                       : "text-muted hover:text-ink",
@@ -435,6 +456,7 @@ export type QuestionsPaneProps = {
     groupId: string;
     questionId?: string;
     linkedNodeIds: string[];
+    reuse?: LibraryNode;
   }) => Promise<{ ok: boolean; nodeId?: string; errors?: string[] }>;
   onCreateRelationshipFromQuestion: (input: {
     from: string;

@@ -80,11 +80,13 @@ export function pasteNode(bundle: DatasetBundle, model: GraphModel, clip: NodeCl
   const groups = group ? [group] : [];
   for (const entry of groupTree(groups).values()) {
     entry.group.id = resolve(entry.group.id);
+    delete entry.group.sharedId; // A pasted node is an independent copy.
     if (entry.group.parentTags) entry.group.parentTags = entry.group.parentTags.map(resolve);
   }
   const names = new Set(model.concepts.map(c => c.name.trim().toLowerCase()));
   for (const c of concepts) {
     c.id = resolve(c.id);
+    delete c.sharedId;
     c.name = unique(names, c.name, " ");
     c.groupId = group ? id : "";
     if (group && c.subgroupId && c.subgroupId !== clip.id) c.subgroupId = resolve(c.subgroupId);

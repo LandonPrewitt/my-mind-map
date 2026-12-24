@@ -70,6 +70,8 @@ export interface ComboboxProps
   /** Most suggestions to show (default 50). */
   limit?: number;
   placement?: Placement;
+  /** Keep the list attached to an input that moves, such as one on the map. */
+  follow?: boolean;
   /** Classes for the input. */
   className?: string;
   /** Classes for the popup list. */
@@ -91,6 +93,7 @@ export function Combobox({
   openOnFocus = false,
   limit = 50,
   placement = "bottom-start",
+  follow,
   className,
   listClassName,
   disabled,
@@ -132,6 +135,7 @@ export function Combobox({
     offset: 4,
     matchWidth: true,
     fitHeight: true,
+    follow,
   });
   const showList = open && !disabled && (items.length > 0 || (!!emptyMessage && value.trim() !== ""));
 

@@ -15,6 +15,15 @@ A group is a node that contains other nodes. Nodes and groups must have the same
 - Selection is stored differently: a selected node is `chosen`, while a selected group is `tag` set to `"@" + id`. In `src/Graph.tsx`, use `copyId` (from `selectedEntityId`) for anything that acts on "the selected node or group". Code that reads only `chosen` or `model.conceptById` silently skips groups.
 - They are also drawn separately: nodes come from `display.concepts`, and groups come from `display.containers`.
 
+## Nodes are shared between maps
+
+Say **node** for any item on a map. A **parent** (a group) contains other nodes, and a **child** is a single item; the same node can be a parent on one map and a child on another.
+
+- A node reused on several maps has the same `sharedId` on each. The storage server copies the fields in `SHARED_FIELDS` (`src/engine/sharedNodes.ts`) between maps on every save.
+- When you add a property to nodes, decide whether it describes the node itself (add it to `SHARED_FIELDS`) or its place on one map, such as position, color, parent, or connections (leave it out).
+- Keep `sharedId` when a node changes between parent and child. Remove it when making an independent copy, such as a paste or a cloned map.
+- Use `NodeNameInput` wherever a new node is named, so it suggests nodes from other maps.
+
 ## Testing in isolation
 
 Several agents may work in separate Git worktrees at the same time. These things are shared unless you separate them:

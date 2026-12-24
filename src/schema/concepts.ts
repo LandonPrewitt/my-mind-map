@@ -21,6 +21,8 @@ export type NodeMeaning = z.infer<typeof NodeMeaningSchema>;
 
 export const ConceptSchema = z.object({
   id: SlugSchema,
+  /** Same id on every map that uses this node; see engine/sharedNodes.ts. */
+  sharedId: SlugSchema.optional(),
   meaning: NodeMeaningSchema.optional(),
   name: z.string().min(1),
   aliases: z.array(z.string().min(1)).default([]),

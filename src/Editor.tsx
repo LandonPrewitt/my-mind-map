@@ -1,3 +1,5 @@
+import type { LibraryNode } from "./engine/sharedNodes";
+import { NodeNameInput } from "./NodeNameInput";
 import type { NodePreview } from "./engine/nodePreview";
 import type { NodeMeaning } from "./schema";
 import { AnimatePresence, motion, type Transition } from "motion/react";
@@ -1507,6 +1509,8 @@ export function NewGraphModal({
   const [firstGroupName, setFirstGroupName] = useState("Core concepts");
   const [firstConceptName, setFirstConceptName] = useState("");
   const [firstConceptDefinition, setFirstConceptDefinition] = useState("");
+  const [groupSource, setGroupSource] = useState<LibraryNode>();
+  const [conceptSource, setConceptSource] = useState<LibraryNode>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -1540,6 +1544,8 @@ export function NewGraphModal({
         firstGroupName: firstGroupName.trim() || undefined,
         firstConceptName: firstConceptName.trim() || undefined,
         firstConceptDefinition: firstConceptDefinition.trim() || undefined,
+        firstGroupRef: groupSource?.places[0],
+        firstConceptRef: conceptSource?.places[0],
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -1588,16 +1594,24 @@ export function NewGraphModal({
                 />
               </Field>
               <Field label="First group">
-                <input
+                <NodeNameInput
                   className={fieldClass}
                   value={firstGroupName}
-                  onChange={(e) => setFirstGroupName(e.target.value)}
+                  suggest={!groupSource}
+                  onReuse={(node) => {
+                    setGroupSource(node);
+                    setFirstGroupName(node.name);
+                  }}
+                  onChange={(name) => {
+                    setFirstGroupName(name);
+                    setGroupSource(undefined);
+                  }}
                   placeholder="Core concepts"
                 />
               </Field>
             </TwoCol>
 
-            <MeaningChoice label="First group meaning" value={firstGroupMeaning} onChange={setFirstGroupMeaning} disabled={saving} />
+            <MeaningChoice label="First group meaning" value={firstGroupMeaning} onChange={setFirstGroupMeaning} disabled={saving || !!groupSource} />
             <Field label="Scope">
               <input
                 className={fieldClass}
@@ -1608,23 +1622,32 @@ export function NewGraphModal({
             </Field>
 
             <FieldGroup legend="Starter single item">
-              <MeaningChoice value={firstConceptMeaning} onChange={setFirstConceptMeaning} disabled={saving} />
+              <MeaningChoice value={firstConceptMeaning} onChange={setFirstConceptMeaning} disabled={saving || !!conceptSource} />
               <Field label="Name">
-                <input
+                <NodeNameInput
                   className={fieldClass}
                   value={firstConceptName}
-                  onChange={(e) => setFirstConceptName(e.target.value)}
+                  suggest={!conceptSource}
+                  onReuse={(node) => {
+                    setConceptSource(node);
+                    setFirstConceptName(node.name);
+                  }}
+                  onChange={(name) => {
+                    setFirstConceptName(name);
+                    setConceptSource(undefined);
+                  }}
                   placeholder={title.trim() || "Defaults to subject title"}
                 />
               </Field>
-              <MarkdownField
+              {/* A reused node brings its own definition. */}
+              {!conceptSource && <MarkdownField
                 label="Definition"
                 rows={3}
                 extra={<Counter count={firstConceptDefinition.trim().length} min={20} optional />}
                 value={firstConceptDefinition}
                 onChange={setFirstConceptDefinition}
                 placeholder="Optional starting definition — supports Markdown…"
-              />
+              />}
             </FieldGroup>
 
             <Tooltip content="Saved locally with an automatic grouped layout">

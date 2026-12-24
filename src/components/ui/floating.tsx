@@ -42,6 +42,8 @@ export interface AnchoredOptions {
   matchWidth?: boolean;
   /** Cap the panel height to the space left on screen (dropdowns). */
   fitHeight?: boolean;
+  /** Follow an anchor that moves without scrolling, such as one on the map. */
+  follow?: boolean;
 }
 
 /**
@@ -56,12 +58,13 @@ export function useAnchored({
   offset = 6,
   matchWidth = false,
   fitHeight = false,
+  follow = false,
 }: AnchoredOptions) {
   return useFloating({
     open,
     placement,
     strategy: "fixed",
-    whileElementsMounted: autoUpdate,
+    whileElementsMounted: (anchor, panel, update) => autoUpdate(anchor, panel, update, { animationFrame: follow }),
     middleware: [
       offsetMiddleware(offset),
       flip({ padding: 8 }),

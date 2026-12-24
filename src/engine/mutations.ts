@@ -815,7 +815,7 @@ export function dissolveGroup(bundle: DatasetBundle, id: string, convert: boolea
   while (next.concepts.concepts.some(c => c.name.toLowerCase() === name.toLowerCase()))
     name = group.name + " " + suffix++;
   next.concepts.concepts.push({
-    id, name, meaning: group.meaning ?? "concept", ...membership(groups, parent),
+    id, name, ...(group.sharedId && { sharedId: group.sharedId }), meaning: group.meaning ?? "concept", ...membership(groups, parent),
     aliases: group.aliases ?? [],
     definition: group.definition ?? "",
     sources: group.sources ?? [],

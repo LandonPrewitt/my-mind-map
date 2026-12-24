@@ -18,6 +18,20 @@ import {
   type Attachment,
   type DatasetBundle,
 } from "./src/schema/index.ts";
+import {
+  allNodes,
+  applySharedNode,
+  buildNodeLibrary,
+  isSlug,
+  keepSharedIds,
+  mergeContent,
+  sharedContent,
+  sharedContents,
+  updateSharedNode,
+  withoutSharing,
+  type NodeRef,
+  type SharedContent,
+} from "./src/engine/sharedNodes.ts";
 
 export type GraphSummary = {
   slug: string;
@@ -249,6 +263,125 @@ async function writeBundleToDir(dir: string, bundle: DatasetBundle): Promise<voi
   await Promise.all(writes);
 }
 
+// Saving one map can update others, so reads and writes of maps take turns.
+let queue: Promise<unknown> = Promise.resolve();
+function takeTurn<T>(work: () => Promise<T>): Promise<T> {
+  const turn = queue.then(work, work);
+  queue = turn.catch(() => {});
+  return turn;
+}
+
+async function localSlugs(graphsDir: string): Promise<string[]> {
+  if (!(await exists(graphsDir))) return [];
+  const entries = await fs.readdir(graphsDir, { withFileTypes: true });
+  return entries.filter((entry) => entry.isDirectory() && SAFE_KEY.test(entry.name)).map((entry) => entry.name);
+}
+
+/** Every readable local map. One damaged map must not block the others. */
+async function loadLocalMaps(graphsDir: string, skip = "", mentions: string[] = []): Promise<DatasetBundle[]> {
+  const maps: DatasetBundle[] = [];
+  for (const slug of await localSlugs(graphsDir)) {
+    if (slug === skip) continue;
+    const dir = path.join(graphsDir, slug);
+    try {
+      if (mentions.length) {
+        const text = (await Promise.all(["subject.json", "concepts.json"].map((file) => fs.readFile(path.join(dir, file), "utf8")))).join("");
+        if (!mentions.some((id) => text.includes(id))) continue;
+      }
+      const map = await loadBundleFromDir(dir);
+      if (map.subject.slug === slug) maps.push(map);
+    } catch {
+      // The CLI validator reports details.
+    }
+  }
+  return maps;
+}
+
+/** Give a node a shared id the first time another map reuses it. */
+async function linkNode(graphsDir: string, ref: NodeRef): Promise<{ sharedId: string; content: SharedContent }> {
+  const dir = path.join(graphsDir, ref.slug);
+  if (!isSlug(ref.slug) || !(await exists(path.join(dir, "subject.json")))) throw new HttpError(404, "That mind map no longer exists.");
+  const map = await loadBundleFromDir(dir);
+  const node = allNodes(map).find((item) => item.id === ref.id);
+  if (!node) throw new HttpError(404, "That node no longer exists.");
+  if (!node.sharedId) {
+    node.sharedId = `shared-${crypto.randomUUID()}`;
+    await writeBundleToDir(dir, map);
+  }
+  return { sharedId: node.sharedId, content: sharedContent(node) };
+}
+
+/** Attachments are stored per map, so give every map that shares a node its own file. */
+async function copySharedAttachments(graphsDir: string, maps: DatasetBundle[]) {
+  const wanted = new Map<string, string[]>();
+  for (const map of maps) {
+    for (const node of allNodes(map)) {
+      if (!node.sharedId) continue;
+      for (const { filename } of node.attachments ?? [])
+        wanted.set(filename, [...(wanted.get(filename) ?? []), map.subject.slug]);
+    }
+  }
+  for (const [filename, slugs] of wanted) {
+    const files = slugs.map((slug) => resolveSafeAttachmentPath(graphsDir, slug, filename)).filter((file) => file !== null);
+    const present = await Promise.all(files.map(exists));
+    const source = files[present.indexOf(true)];
+    if (!source) continue;
+    for (const [i, file] of files.entries()) {
+      if (present[i]) continue;
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.copyFile(source, file);
+    }
+  }
+}
+
+/** Save a map and copy edits to its shared nodes to every other map that uses them. */
+async function saveWithSharing(
+  graphsDir: string,
+  slug: string,
+  incoming: DatasetBundle,
+  opened: Record<string, SharedContent> = {},
+): Promise<{ errors: string[]; warnings: string[] }> {
+  const dir = path.join(graphsDir, slug);
+  const saved = await exists(path.join(dir, "subject.json"))
+    ? await loadBundleFromDir(dir).catch(() => undefined)
+    : undefined;
+  let bundle = saved ? keepSharedIds(incoming, saved) : incoming;
+  const onDisk = saved ? sharedContents(saved) : {};
+  const nodes = sharedContents(bundle);
+  const ids = Object.keys(nodes);
+  const others = ids.length ? await loadLocalMaps(graphsDir, slug, ids) : [];
+  const updated = [...others];
+  for (const id of ids) {
+    const before = opened[id] ?? onDisk[id];
+    bundle = updateSharedNode(bundle, id, mergeContent(nodes[id], before, onDisk[id]));
+    updated.forEach((map, i) => {
+      updated[i] = updateSharedNode(map, id, mergeContent(nodes[id], before, sharedContents(map)[id]));
+    });
+  }
+
+  const validation = validateDataset(bundle, { expectedSlug: slug });
+  if (!validation.ok) return { errors: validation.errors.map((e) => `${e.file}: ${e.message}`), warnings: [] };
+  const errors: string[] = [];
+  for (const [i, map] of updated.entries()) {
+    if (map === others[i]) continue;
+    // Problems the other map already had should not stop this save.
+    const before = new Set(validateDataset(others[i]).errors.map((e) => e.message));
+    for (const error of validateDataset(map).errors) {
+      if (before.has(error.message)) continue;
+      errors.push(error.code === "DUPLICATE_CONCEPT_NAME"
+        ? `This node is also on "${map.subject.title}", which already has another node with that name. Choose a different name.`
+        : `This node is also on "${map.subject.title}", where the change does not fit: ${error.message}`);
+    }
+  }
+  if (errors.length) return { errors, warnings: [] };
+
+  if (ids.length) await copySharedAttachments(graphsDir, [{ ...bundle, subject: { ...bundle.subject, slug } }, ...updated]);
+  for (const [i, map] of updated.entries())
+    if (map !== others[i]) await writeBundleToDir(path.join(graphsDir, map.subject.slug), map);
+  await writeBundleToDir(dir, bundle);
+  return { errors: [], warnings: validation.warnings.map((w) => w.message) };
+}
+
 function parseBundlePayload(raw: unknown): {
   bundle?: DatasetBundle;
   errors: string[];
@@ -399,6 +532,8 @@ export function createStorageMiddleware(repoRoot: string): Connect.NextHandleFun
             firstGroupName?: string;
             firstConceptName?: string;
             firstConceptDefinition?: string;
+            firstGroupRef?: NodeRef;
+            firstConceptRef?: NodeRef;
           };
 
           const title = body.title?.trim() ?? "";
@@ -441,7 +576,7 @@ export function createStorageMiddleware(repoRoot: string): Connect.NextHandleFun
               ? `${firstGroupId}-topics`
               : firstGroupId;
 
-          const bundle: DatasetBundle = {
+          let bundle: DatasetBundle = {
             subject: {
               schemaVersion: 1,
               slug,
@@ -487,19 +622,34 @@ export function createStorageMiddleware(repoRoot: string): Connect.NextHandleFun
             },
           };
 
-          const validation = validateDataset(bundle, { expectedSlug: slug });
-          if (!validation.ok) {
-            sendJson(res, 400, {
-              error: "Could not initialize mind map",
-              issues: validation.errors.map((e) => `${e.file}: ${e.message}`),
-            });
+          const errors = await takeTurn(async () => {
+            for (const [id, ref] of [[firstGroupId, body.firstGroupRef], [firstConceptId, body.firstConceptRef]] as const) {
+              if (!ref) continue;
+              const { sharedId, content } = await linkNode(localGraphsDir, ref);
+              bundle = applySharedNode(bundle, id, sharedId, content);
+            }
+            return (await saveWithSharing(localGraphsDir, slug, bundle)).errors;
+          });
+          if (errors.length) {
+            sendJson(res, 400, { error: "Could not initialize mind map", issues: errors });
             return;
           }
-
-          await writeBundleToDir(path.join(localGraphsDir, slug), bundle);
           sendJson(res, 200, { ok: true, slug, title });
           return;
         }
+      }
+
+      // GET /api/nodes — every node on every local map, to suggest while naming a new one
+      if (pathname === "/api/nodes" && req.method === "GET") {
+        sendJson(res, 200, { nodes: buildNodeLibrary(await takeTurn(() => loadLocalMaps(localGraphsDir))) });
+        return;
+      }
+
+      // POST /api/nodes/link — reuse a node from another map
+      if (pathname === "/api/nodes/link" && req.method === "POST") {
+        const ref = JSON.parse(await readRequestBody(req)) as NodeRef;
+        sendJson(res, 200, await takeTurn(() => linkNode(localGraphsDir, ref)));
+        return;
       }
 
       // POST /api/graphs/:slug/clone — clone a demo or local mind map into ~/.knowledge-graph/graphs/
@@ -533,7 +683,8 @@ export function createStorageMiddleware(repoRoot: string): Connect.NextHandleFun
           targetSlug = `${body.targetSlug?.trim() || `${sourceSlug}-local`}-${suffix++}`;
         }
 
-        const sourceBundle = await loadBundleFromDir(sourceDir);
+        // A clone is an independent copy, so its nodes stop following the original's.
+        const sourceBundle = withoutSharing(await takeTurn(() => loadBundleFromDir(sourceDir)));
         const clonedBundle: DatasetBundle = {
           ...sourceBundle,
           subject: {
@@ -710,7 +861,7 @@ export function createStorageMiddleware(repoRoot: string): Connect.NextHandleFun
           const demoCandidate = path.join(demoDir, slug);
 
           if (await exists(path.join(localCandidate, "subject.json"))) {
-            const bundle = await loadBundleFromDir(localCandidate);
+            const bundle = await takeTurn(() => loadBundleFromDir(localCandidate));
             sendJson(res, 200, { source: "local", bundle });
             return;
           }
@@ -725,7 +876,8 @@ export function createStorageMiddleware(repoRoot: string): Connect.NextHandleFun
 
         if (req.method === "PUT") {
           const bodyText = await readRequestBody(req);
-          const { bundle, errors: parseErrors } = parseBundlePayload(JSON.parse(bodyText));
+          const body = JSON.parse(bodyText);
+          const { bundle, errors: parseErrors } = parseBundlePayload(body);
           if (!bundle || parseErrors.length > 0) {
             sendJson(res, 400, {
               error: "Schema validation failed",
@@ -734,20 +886,14 @@ export function createStorageMiddleware(repoRoot: string): Connect.NextHandleFun
             return;
           }
 
-          const validation = validateDataset(bundle, { expectedSlug: slug });
-          if (!validation.ok) {
-            sendJson(res, 400, {
-              error: "Structural validation failed",
-              issues: validation.errors.map((e) => `${e.file}: ${e.message}`),
-            });
+          const { errors, warnings } = await takeTurn(() =>
+            saveWithSharing(localGraphsDir, slug, bundle, body.sharedBase),
+          );
+          if (errors.length) {
+            sendJson(res, 400, { error: "Structural validation failed", issues: errors });
             return;
           }
-
-          await writeBundleToDir(path.join(localGraphsDir, slug), bundle);
-          sendJson(res, 200, {
-            ok: true,
-            warnings: validation.warnings.map((w) => w.message),
-          });
+          sendJson(res, 200, { ok: true, warnings });
           return;
         }
       }

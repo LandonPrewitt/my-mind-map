@@ -30,6 +30,8 @@ import {
   toggleExpandedNode,
 } from "./engine/nodeExpansion";
 import { DESCRIPTION_REACH, InlineDescriptionCard, NodeExpandButton } from "./InlineNodeDescription";
+import { applySharedNode, type LibraryNode } from "./engine/sharedNodes";
+import { linkNode } from "./storage/api";
 import { InlineNodeTitleInput } from "./InlineNodeTitleInput";
 import {
   nextDefaultNodeName,
@@ -1080,6 +1082,23 @@ export default function Graph({
     if (res.ok) onNodeSaved();
   }
 
+  const namingContext = useMemo(
+    () => ({ slug: model.subject.slug, takenNames: model.concepts.map((c) => c.name) }),
+    [model],
+  );
+
+  /** Turn a node on this map into a node from another map; edits then reach both. */
+  async function reuseNode(target: DatasetBundle, id: string, source: LibraryNode) {
+    try {
+      const { sharedId, content } = await linkNode(source.places[0]);
+      return await onSaveBundle(applySharedNode(target, id, sharedId, content), noMoves);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setSaveError(message);
+      return { ok: false, errors: [message] };
+    }
+  }
+
   function cancelInlineTitle(id: string) {
     setInlineTitleEdit((cur) => (cur?.id === id ? null : cur));
   }
@@ -1121,6 +1140,7 @@ export default function Graph({
     groupId: string;
     questionId?: string;
     linkedNodeIds: string[];
+    reuse?: LibraryNode;
   }): Promise<{ ok: boolean; nodeId?: string; errors?: string[] }> {
     const trimmed = input.name.trim();
     if (!trimmed) return { ok: false, errors: ["Enter a node title."] };
@@ -1154,7 +1174,7 @@ export default function Graph({
     if (input.questionId) {
       next = attachNodeToQuestionInBundle(next, input.questionId, id);
     }
-    const res = await onSaveBundle(next, noMoves);
+    const res = input.reuse ? await reuseNode(next, id, input.reuse) : await onSaveBundle(next, noMoves);
     return res.ok ? { ok: true, nodeId: id } : res;
   }
 
@@ -3799,8 +3819,13 @@ export default function Graph({
                                 ? contrast(appearance[c.meaning].color ?? c.color)
                                 : "var(--ink)"
                             }
+                            here={namingContext}
                             onCommit={(draft) => {
                               void commitInlineTitle(inlineTitleEdit, draft);
+                            }}
+                            onReuse={(source) => {
+                              cancelInlineTitle(c.id);
+                              void reuseNode(bundle, c.id, source).then((res) => { if (res.ok) onNodeSaved(); });
                             }}
                             onCancel={() => cancelInlineTitle(c.id)}
                           />

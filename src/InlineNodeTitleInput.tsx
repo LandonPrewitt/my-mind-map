@@ -31,6 +31,7 @@ export const InlineNodeTitleInput = memo(function InlineNodeTitleInput({
   width = 192,
   fontSize: fixedFontSize,
   align = "center",
+  zoom = 1,
   here,
   onCommit,
   onReuse,
@@ -46,6 +47,7 @@ export const InlineNodeTitleInput = memo(function InlineNodeTitleInput({
   /** Size of the name being replaced; by default the text shrinks to fit a node. */
   fontSize?: number;
   align?: "center" | "left";
+  zoom?: number;
   here?: NamingContext;
   onCommit: (draft: string) => void;
   /** Use a node from another map instead of naming a new one. */
@@ -97,7 +99,7 @@ export const InlineNodeTitleInput = memo(function InlineNodeTitleInput({
   );
 
   const displayForSize = draft || fallback;
-  const fontSize = fixedFontSize ?? Math.max(12, labelSize(displayForSize, 19, font));
+  const fontSize = fixedFontSize ?? Math.max(12, labelSize(displayForSize, Math.max(19, Math.min(13 / zoom, 44)), font));
 
   return (
     <foreignObject

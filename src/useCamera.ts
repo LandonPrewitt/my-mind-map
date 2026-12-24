@@ -2,6 +2,13 @@ import { useLayoutEffect, useRef, useState } from "react";
 
 type Camera = { x: number; y: number; k: number };
 export const overscan = 96;
+// Redrawing makes the browser measure every name again, so a gesture may stretch the drawn map this far first.
+const maxStretch = 1.6;
+
+/** How far past the edges nodes are drawn, so moving and zooming out reveal them without a redraw. */
+export function drawnMargin({ w, h }: { w: number; h: number }) {
+  return Math.max(overscan, Math.max(w, h) / 2);
+}
 
 export function cameraTransform({ x, y, k }: Camera) {
   return `translate(${x + overscan} ${y + overscan}) scale(${k})`;
@@ -56,9 +63,10 @@ export function useCamera() {
     const ratio = 1 / scale;
     const dx = base.x - next.x * ratio;
     const dy = base.y - next.y * ratio;
+    const margin = drawnMargin({ w, h });
     clearTimeout(timer.current);
-    if (Math.abs(ratio - 1) > 0.1 || dx < -overscan || dy < -overscan ||
-        dx + w * ratio > w + overscan || dy + h * ratio > h + overscan) {
+    if (scale > maxStretch || ratio > maxStretch || dx < -margin || dy < -margin ||
+        dx + w * ratio > w + margin || dy + h * ratio > h + margin) {
       move(next);
     } else {
       timer.current = window.setTimeout(() => move(camRef.current), 85);

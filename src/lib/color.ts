@@ -34,3 +34,20 @@ export function lightEdge(color: string): string {
   }
   return edge;
 }
+
+const muted = new Map<string, string>();
+
+/** The color with three quarters of its saturation removed, for items outside the selection. */
+export function mutedColor(color: string) {
+  let result = muted.get(color);
+  if (!result) {
+    const channels = /^#[0-9a-f]{6}$/i.test(color)
+      ? [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16))
+      : undefined;
+    if (!channels) return color;
+    const gray = 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+    result = "#" + channels.map((c) => Math.round(gray + (c - gray) * 0.25).toString(16).padStart(2, "0")).join("");
+    muted.set(color, result);
+  }
+  return result;
+}

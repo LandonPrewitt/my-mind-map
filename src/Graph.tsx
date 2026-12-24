@@ -1,3 +1,7 @@
+import { formatTimestamp } from "./lib/dates";
+import { useStableCallback } from "./lib/useStableCallback";
+import { fitBox, labelZoom, OVERVIEW_ZOOM, SMALL_BUTTON_ZOOM } from "./engine/labelFit";
+import { mutedColor } from "./lib/color";
 import { convertNode, hasChildren, previewNode, type NodePreview } from "./engine/nodePreview";
 import { viewHistory } from "./engine/viewHistory";
 import { AppearanceSettings } from "./AppearanceSettings";
@@ -56,7 +60,7 @@ import {
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
-import { cameraTransform, overscan, useCamera } from "./useCamera";
+import { cameraTransform, drawnMargin, overscan, useCamera } from "./useCamera";
 import { useMapDrag, zoomAt, type DragConversion } from "./useMapDrag";
 import { useTween } from "./useTween";
 import { applyPackedLayoutToBundle, packOffsets, shiftModel } from "./engine/packGroups";
@@ -205,15 +209,15 @@ const meta = "font-mono text-sm text-muted";
 // Map element classes, built once: the map renders them for every node on every frame.
 const boxRectClass =
   "cursor-pointer transition-[x,y,width,height,fill-opacity,stroke-opacity,stroke-width,stroke] duration-[220ms] ease-out motion-reduce:transition-none";
-const boxClassDragging = "transition-[opacity,filter] duration-300 ease-fluid";
+const HOVER_REST_MS = 70;
+const boxClassDragging = "transition-opacity duration-[120ms] ease-fluid";
 const boxClass =
-  "transition-[opacity,filter,transform] duration-[220ms] ease-out motion-reduce:transition-[opacity,filter]";
-const dimmedFilter = "grayscale-75";
+  "transition-[opacity,transform] [transition-duration:120ms,220ms] ease-out motion-reduce:transition-opacity";
 const nodeClass =
-  "group/node cursor-pointer outline-none hover:opacity-100 hover:grayscale-0 focus-visible:opacity-100 focus-visible:grayscale-0 ";
-const nodeClassStill = nodeClass + "transition-[opacity,filter] duration-150 ease-out";
+  "group/node cursor-pointer outline-none hover:opacity-100 focus-visible:opacity-100 ";
+const nodeClassStill = nodeClass + "transition-opacity duration-[120ms] ease-out";
 const nodeClassMoving =
-  nodeClass + "transition-[opacity,filter,transform] duration-[220ms] ease-out motion-reduce:transition-[opacity,filter]";
+  nodeClass + "transition-[opacity,transform] [transition-duration:120ms,220ms] ease-out motion-reduce:transition-opacity";
 
 function neighborhood(model: GraphModel, conceptId: string) {
   const coords = new Map<string, Point>([[conceptId, { x: 0, y: 0 }]]);
@@ -443,7 +447,18 @@ export default function Graph({
   }, [boxed, multi]);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [armed, arm] = useState("");
-  const [hover, peek] = useState("");
+  const [hover, setHover] = useState("");
+  const hoverTimer = useRef(0);
+  const peek = useCallback((id: string) => {
+    window.clearTimeout(hoverTimer.current);
+    setHover(id);
+  }, []);
+  /** Hovering dims the rest of the map, so wait until the pointer rests instead of redrawing for every node it crosses. */
+  const peekSoon = useCallback((id: string) => {
+    window.clearTimeout(hoverTimer.current);
+    hoverTimer.current = window.setTimeout(() => setHover(id), HOVER_REST_MS);
+  }, []);
+  useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
   const [pathFrom, setPathFrom] = useState("");
   const [pathTo, setPathTo] = useState("");
   const [pathDirectedOnly, setPathDirectedOnly] = useState(false);
@@ -474,7 +489,7 @@ export default function Graph({
   const promoteNodeDescription = useCallback((id: string) => {
     setExpandedNodes((prev) => promoteExpandedNode(prev, id));
   }, []);
-  const clearHover = useCallback(() => peek(""), []);
+  const clearHover = useCallback(() => peek(""), [peek]);
 
   useEffect(() => {
     setExpandedNodes([]);
@@ -581,7 +596,7 @@ export default function Graph({
     }
     glideTarget.current = target;
     const start = performance.now();
-    const duration = 380;
+    const duration = 260;
     const tick = (now: number) => {
       const goal = glideTarget.current;
       if (!goal) return;
@@ -1018,6 +1033,16 @@ export default function Graph({
     };
   }
 
+  const editEntity = useStableCallback((id: string) => {
+    exploreNode(id, false);
+    setEditorMode(model.conceptById.has(id) ? { kind: "edit-concept", conceptId: id } : { kind: "edit-group", groupId: id });
+  });
+  const jumpToEntity = useStableCallback((id: string) => exploreNode(id, false));
+  const closeQuestions = useStableCallback(() => onChangeQuestionsOpen(false));
+  const createNodeFromQuestion = useStableCallback(handleCreateNodeFromQuestion);
+  const createRelationshipFromQuestion = useStableCallback(handleCreateRelationshipFromQuestion);
+  const saveFromQuestions = useStableCallback((next: DatasetBundle) => onSaveBundle(next));
+
   function selectEdited(id: string, isGroup: boolean, center?: Point) {
     history.reset();
     setEditorMode(null);
@@ -1243,7 +1268,7 @@ export default function Graph({
     ? model.concepts.filter((c) => model.matchesTag(tree, c.id, panelTag))
     : [], [model, tree, panelTag]);
 
-  function snapshot() {
+  function snapshot(scroll = inspector.current?.scrollTop ?? 0) {
     return {
       chosen,
       tag,
@@ -1253,7 +1278,7 @@ export default function Graph({
       armed,
       group,
       previous: previousView.current && { ...previousView.current },
-      scroll: inspector.current?.scrollTop ?? 0,
+      scroll,
     };
   }
 
@@ -1415,7 +1440,9 @@ export default function Graph({
     // Keep camera and search changes without adding a stop per frame or keystroke.
     const key = JSON.stringify([chosen, tag, focus, group, connectionFilter, onlySelected,
       pathMode && [pathFrom, pathTo, pathDirectedOnly]]);
-    if ((!editorMode && history.visit(snapshot(), key)) || replaced) refreshHistory(n => n + 1);
+    // The panel's scroll handler keeps the current stop up to date. Reading it here would make
+    // the browser lay the page out again on every camera frame.
+    if ((!editorMode && history.visit(snapshot(history.current?.scroll), key)) || replaced) refreshHistory(n => n + 1);
   });
 
   useEffect(() => {
@@ -1881,19 +1908,6 @@ export default function Graph({
         </div>
       </div>
     );
-  }
-
-  function formatTimestamp(iso?: string): string {
-    if (!iso) return "";
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return "";
-    return d.toLocaleString(undefined, {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-    });
   }
 
   function tagButtons(ids: string[]) {
@@ -2538,11 +2552,12 @@ export default function Graph({
       : Math.max(8, 26 - d * 5);
     const topPad = isTop ? 62 : d === 1 ? 42 : 34;
     const canExpand = hasInlineDescription(entity);
-    const sidePad = style.tag !== "none" ? 84 : style.icon !== "none" ? 38 : 24;
+    const sidePad = style.tag !== "none" ? 84 : style.icon !== "none" ? 38 : nameZoom < 0.7 ? 12 : 24;
     // Keep the name clear of the button in the right corner; a centered name needs the same room on both sides.
-    const endPad = canExpand ? Math.max(sidePad, 40) : sidePad;
+    const endPad = canExpand && !smallButtons ? Math.max(sidePad, 40) : sidePad;
     const labelWidth = box.width - endPad - (isTop ? endPad : sidePad);
-    const maxByHeight = isTop ? 36 : Math.max(15, topPad * 0.54);
+    // Zoomed out, the name may use the whole header instead of its usual share.
+    const maxByHeight = isTop ? (nameZoom < 0.7 ? 52 : 36) : topPad * (nameZoom < 0.7 ? 0.86 : 0.54);
     const maxByWidth = Math.max(
       11,
       labelWidth /
@@ -2557,7 +2572,7 @@ export default function Graph({
       isTop ? 22 : Math.max(11, 17 - d * 2),
     );
     const zoomedSize =
-      (isTop ? 15 : Math.max(9.5, 12 - d * 1.1)) / cam.k;
+      (isTop ? 15 : 12.5) / nameZoom;
     const labelSize = Math.min(
       maxSize,
       Math.max(minSize, zoomedSize),
@@ -2567,11 +2582,14 @@ export default function Graph({
     return { meaning, style, d, isTop, rx, topPad, sidePad, labelWidth, labelSize, labelY, canExpand };
   }
 
+  const nameZoom = labelZoom(cam.k);
+  // From far away, show each top-level parent's name across its whole box instead of tiny names inside it.
+  const farOut = !focus && cam.k < OVERVIEW_ZOOM;
+  const smallButtons = cam.k < SMALL_BUTTON_ZOOM;
   const containers = useMemo(() => !focus &&
     display.containers.map((box) => {
       const center = gesture.position(box.id, box.center);
       const { meaning, style, d, isTop, rx, sidePad, labelSize, labelY, canExpand } = groupHeader(box);
-      const color = style.color ?? box.color;
       const isSelectedBox =
         selectedGroupId === box.id ||
         second === box.id ||
@@ -2583,13 +2601,14 @@ export default function Graph({
       const isJustGrouped = morph?.grouped === box.id;
       const outside = outsideFilter(meaning, connectionFilter);
       const boxDimmed = outside || (activeContainers !== null && !activeContainers.has(box.id));
+      const color = boxDimmed ? mutedColor(style.color ?? box.color) : style.color ?? box.color;
       const boxOpacity = outside ? dimmedOpacity.node : boxDimmed ? dimmedOpacity.group : 1;
       const dissolveChipRadius =
         style.shape === "pill" ? 32 : style.shape === "rounded" ? 15 : 0;
       return (
         <g
           key={box.id}
-          className={cn("group/node", moving ? boxClassDragging : boxClass, boxDimmed && dimmedFilter)}
+          className={cn("group/node", moving ? boxClassDragging : boxClass)}
           style={{ transform: `translate(${center.x}px, ${center.y}px)` }}
           opacity={boxOpacity}
         >
@@ -2660,7 +2679,7 @@ export default function Graph({
               />
             )}
             <Decoration {...{style,meaning}} prefix="map" ink="var(--ink)" x={-box.width/2} y={-box.height/2} width={box.width} groupRadius={rx}/>
-            {inlineTitleEdit?.id !== box.id && <text
+            {!farOut && inlineTitleEdit?.id !== box.id && <text
               textAnchor={isTop ? "middle" : "start"}
               x={isTop ? 0 : -box.width / 2 + sidePad}
               data-cluster={box.id}
@@ -2685,6 +2704,7 @@ export default function Graph({
                   color={color}
                   solid={false}
                   expanded={expandedNodeSet.has(box.id)}
+                  small={smallButtons}
                   tabIndex={0}
                   onToggle={toggleNodeDescription}
                   onHoverStart={clearHover}
@@ -2695,7 +2715,8 @@ export default function Graph({
         </g>
       );
     }), [
-    focus, display, preview, morph, appearance, mapFont, cam.k, selectedGroupId, second, multiSet, pathMode,
+    // Only outlines drawn while dragging need the exact zoom.
+    focus, display, preview, morph, appearance, mapFont, preview ? cam.k : nameZoom, smallButtons, farOut, selectedGroupId, second, multiSet, pathMode,
     pathNodeSet, neighbors, packMoving, connectionFilter, activeContainers, expandedNodeSet, inlineTitleEdit?.id,
   ]);
 
@@ -2795,10 +2816,10 @@ export default function Graph({
                 })}
                 markerStart={direction === "both" ? marker : undefined}
                 markerEnd={direction === "none" ? undefined : marker}
-                className="transition-[opacity,stroke,stroke-width] duration-300 ease-fluid starting:opacity-0"
+                className="transition-[opacity,stroke,stroke-width] duration-[120ms] ease-fluid starting:opacity-0"
               />
               {stepNum !== undefined && !focus && (
-                <g transform={`translate(${mx} ${my})`} className="transition-opacity duration-300 starting:opacity-0">
+                <g transform={`translate(${mx} ${my})`} className="transition-opacity duration-[120ms] starting:opacity-0">
                   <circle
                     r={Math.min(28, Math.max(14, 12 / stepZoom))}
                     fill="var(--plane)"
@@ -2829,7 +2850,7 @@ export default function Graph({
               role="button"
               tabIndex={hideEdges ? -1 : 0}
               className={cn(
-                "group/link outline-none transition-opacity duration-300 ease-fluid",
+                "group/link outline-none transition-opacity duration-[120ms] ease-fluid",
                 hideEdges ? "pointer-events-none" : "cursor-pointer",
               )}
               aria-label={
@@ -3424,19 +3445,12 @@ export default function Graph({
             open={questionsOpen}
             selectedQuestionId={selectedQuestionId}
             onSelectQuestion={setSelectedQuestionId}
-            onClose={() => onChangeQuestionsOpen(false)}
-            onJumpToEntity={(id) => exploreNode(id, false)}
-            onEditEntity={(id) => {
-              exploreNode(id, false);
-              if (model.conceptById.has(id)) {
-                setEditorMode({ kind: "edit-concept", conceptId: id });
-              } else {
-                setEditorMode({ kind: "edit-group", groupId: id });
-              }
-            }}
-            onCreateNodeFromQuestion={handleCreateNodeFromQuestion}
-            onCreateRelationshipFromQuestion={handleCreateRelationshipFromQuestion}
-            onSaveBundle={(next) => onSaveBundle(next)}
+            onClose={closeQuestions}
+            onJumpToEntity={jumpToEntity}
+            onEditEntity={editEntity}
+            onCreateNodeFromQuestion={createNodeFromQuestion}
+            onCreateRelationshipFromQuestion={createRelationshipFromQuestion}
+            onSaveBundle={saveFromQuestions}
           />
         }
       >
@@ -3551,6 +3565,7 @@ export default function Graph({
               height: `calc(100% + ${2 * overscan}px)`,
               transformOrigin: `${overscan}px ${overscan}px`,
               willChange: "transform",
+              overflow: "visible",
             }}
             onMouseDown={(e) => { clickCount.current = e.detail; }}
             onPointerDown={(e) => {
@@ -3631,7 +3646,7 @@ export default function Graph({
                   <path
                     d="M0 0L16 8L0 16L3 8Z"
                     fill={i ? accent : "var(--muted)"}
-                    className="transition-[fill] duration-300"
+                    className="transition-[fill] duration-[120ms]"
                   />
                 </marker>
               ))}
@@ -3639,7 +3654,7 @@ export default function Graph({
             <g
               key={focus || "map"}
               transform={cameraTransform(cam)}
-              className="transition-opacity duration-300 ease-fluid starting:opacity-0"
+              className="transition-opacity duration-[120ms] ease-fluid starting:opacity-0"
             >
               {containers}
               {!focus && preview?.guides.length ? (
@@ -3721,7 +3736,7 @@ export default function Graph({
                     Math.max(-y, y - size.h) - 34 * cam.k,
                   );
                   const isEditingTitle = inlineTitleEdit?.id === c.id;
-                  if (surface && outsideBy > overscan && !isEditingTitle) return null;
+                  if (surface && outsideBy > drawnMargin(size) && !isEditingTitle) return null;
                   const isExpanded = expandedNodeSet.has(c.id);
                   const canExpand = hasInlineDescription(c);
                   const isPathEndpoint =
@@ -3758,13 +3773,10 @@ export default function Graph({
                   return (
                     <g
                       key={c.id}
-                      className={cn(
-                        focus || packMoving || preview?.moving.has(c.id) ? nodeClassStill : nodeClassMoving,
-                        dimmed && dimmedFilter,
-                      )}
+                      className={focus || packMoving || preview?.moving.has(c.id) ? nodeClassStill : nodeClassMoving}
                       style={{ transform: `translate(${p.x}px, ${p.y}px)` }}
-                      onPointerEnter={() => peek(c.id)}
-                      onPointerLeave={() => peek("")}
+                      onPointerEnter={() => peekSoon(c.id)}
+                      onPointerLeave={() => peekSoon("")}
                       role="button"
                       tabIndex={outsideBy > 0 ? -1 : 0}
                       aria-hidden={outsideBy > 0 || undefined}
@@ -3806,13 +3818,16 @@ export default function Graph({
                           font={mapFont} prefix="map" name={c.name} current={current}
                           highlighted={highlightNode(!!focus, isNeighbor, isOnPath) || isQuestionNode || isGroupTarget}
                           unresolved={isUnresolvedNode({ kind: "kind" in c ? c.kind : "concept", definition: c.definition })}
-                          hideLabel={isEditingTitle}/>
+                          muted={dimmed}
+                          zoom={nameZoom}
+                          hideLabel={isEditingTitle || (farOut && "groupId" in c && !!c.groupId)}/>
                         {isEditingTitle && inlineTitleEdit && (
                           <InlineNodeTitleInput
                             id={c.id}
                             initialValue={inlineTitleEdit.initialValue}
                             fallback={inlineTitleEdit.fallback}
                             mode={inlineTitleEdit.mode}
+                            zoom={nameZoom}
                             font={mapFont}
                             ink={
                               current || appearance[c.meaning].fill === "solid"
@@ -3838,6 +3853,7 @@ export default function Graph({
                             color={appearance[c.meaning].color ?? c.color}
                             solid={current || appearance[c.meaning].fill === "solid"}
                             expanded={isExpanded}
+                            small={smallButtons}
                             tabIndex={outsideBy > 0 ? -1 : 0}
                             onToggle={toggleNodeDescription}
                             onHoverStart={clearHover}
@@ -3848,6 +3864,22 @@ export default function Graph({
                   );
                 });
               })()}
+              {farOut && display.containers.filter((box) => box.depth === 0 && inlineTitleEdit?.id !== box.id).map((box) => {
+                const center = gesture.position(box.id, box.center);
+                const lines = fitBox(box.name, mapFont, box.width * 0.94, box.height * 0.8, 15 / nameZoom);
+                const dimmed = activeContainers !== null && !activeContainers.has(box.id);
+                return (
+                  <g key={box.id} aria-hidden="true" opacity={dimmed ? 0.45 : 1} className="pointer-events-none">
+                    {lines.map(({ text, size, y }) => (
+                      <text key={y} textAnchor="middle" dominantBaseline="central" x={center.x} y={center.y + y}
+                        fontSize={size} fontWeight={700} fill="var(--ink)" stroke="var(--plane)"
+                        strokeWidth={size * 0.22} strokeLinejoin="round" paintOrder="stroke">
+                        {text}
+                      </text>
+                    ))}
+                  </g>
+                );
+              })}
               {!focus && inlineTitleEdit && display.containers.filter((b) => b.id === inlineTitleEdit.id).map((box) => {
                 const { isTop, sidePad, labelWidth, labelSize, labelY } = groupHeader(box);
                 const center = gesture.position(box.id, box.center);
@@ -3888,7 +3920,7 @@ export default function Graph({
                       Math.max(-x, x - size.w) - 400 * cam.k,
                       Math.max(-y - DESCRIPTION_REACH * cam.k, y - size.h) - 40 * cam.k,
                     );
-                    if (surface && outsideBy > overscan) return null;
+                    if (surface && outsideBy > drawnMargin(size)) return null;
                     return (
                       <InlineDescriptionCard
                         key={id}

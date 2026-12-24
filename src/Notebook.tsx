@@ -1,3 +1,4 @@
+import { formatTimestamp } from "./lib/dates";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import type { GraphEntity, GraphModel } from "./engine/graphModel";
@@ -45,19 +46,6 @@ type Filter = "all" | "qa" | "note";
 type Sort = "newest" | "oldest" | "name";
 
 const fluid = [0.22, 1, 0.36, 1] as const;
-
-function formatDateTime(iso?: string): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
 
 // One segment of the type filter: an animated icon and its count, named by a tooltip.
 function FilterPill({
@@ -364,7 +352,7 @@ export function Notebook({
                       >
                         {answered ? "Answered" : "Open"}
                       </span>
-                      <time dateTime={entry.createdAt}>{formatDateTime(entry.createdAt)}</time>
+                      <time dateTime={entry.createdAt}>{formatTimestamp(entry.createdAt)}</time>
                       {onJumpToQuestion && (
                         <IconButton
                           icon={ArrowRightIcon}
@@ -436,7 +424,7 @@ export function Notebook({
                     </span>
                   </Tooltip>
                   {entry.createdAt && (
-                    <time dateTime={entry.createdAt}>{formatDateTime(entry.createdAt)}</time>
+                    <time dateTime={entry.createdAt}>{formatTimestamp(entry.createdAt)}</time>
                   )}
                 </div>
               </div>

@@ -107,7 +107,8 @@ npm run dev
 
 ## Scripts
 
-- `npm run dev` — start the Vite dev server (with local `~/.knowledge-graph/` disk API)
+- `npm run dev` — start the Vite dev server (with local `~/.knowledge-graph/` disk API). It uses the fast build of React and refreshes the whole page after a code change
+- `npm run dev:debug` — the same server with React's debugging build, which keeps the page's state after a code change and shows React warnings, but makes the map several times slower
 - `npm run build` — typecheck and build for production (static fallback bundles `demo/ml-llm/`)
 - `npm run preview` — preview the production build (with local disk API)
 - `npm run typecheck` — run TypeScript typechecking
@@ -119,7 +120,9 @@ npm run dev
 
 The local server reads each map's files in parallel and lists maps in batches of eight. The browser downloads the bundled demo only when it needs the static fallback and loads the ELK layout engine only for automatic layout.
 
-Pan and zoom move a padded SVG immediately. React refreshes visible nodes, label sizes and arrows as the view moves beyond the padding, changes scale substantially or comes to rest. Questions reuse name and alias patterns while you type, and notebook searches reuse sorted entries and searchable text.
+Pan and zoom move a padded SVG immediately. React refreshes visible nodes, label sizes and arrows when the view leaves the padding (half a screen on each side), when the zoom changes by more than 1.6 times, or when the view comes to rest. Pointing at a node dims the rest of the map only once the pointer rests for a moment, so crossing the map stays cheap.
+
+Names grow inside their boxes as you zoom out, wrapping onto up to three lines, so they stay readable (`src/engine/labelFit.ts`). Below 16% zoom each top-level parent shows only its own name, written across its whole box. Dimmed nodes and groups use grayer colors instead of a filter, because filters blur text and slow the map down. Questions reuse name and alias patterns while you type, and notebook searches reuse sorted entries and searchable text.
 
 With the demo freshly loaded in an isolated Playwright CLI session, skip the app tour if visible, then run `playwright-cli run-code --filename=scripts/benchmark-camera.js` in that session. Use the same browser, viewport and build for both runs. The script alternates small wheel events, discards six warmups, measures 60 updates and checks for zoom drift. It reports time to update the DOM transform and time between animation frames in milliseconds. Neither measures physical display latency.
 

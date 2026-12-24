@@ -26,6 +26,8 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type FocusEvent,
@@ -91,7 +93,10 @@ export function Tooltip({
     setOpenState(next);
   }, []);
   const timer = useRef<number | undefined>(undefined);
-  const { refs, floatingStyles, placement } = useAnchored({ open, placement: side, offset: 6 });
+  const anchor = useRef<HTMLElement | null>(null);
+  // Most tooltips are never opened, so only the ones that were pay for positioning.
+  const used = useRef(false);
+  used.current ||= open;
 
   const clear = () => window.clearTimeout(timer.current);
   const show = useCallback(
@@ -113,11 +118,14 @@ export function Tooltip({
     if (!active) hide();
   }, [active, hide]);
 
+  const childRef = isValidElement<TriggerProps>(children) ? children.props.ref : undefined;
+  const triggerRef = useMemo(() => mergeRefs(childRef, anchor), [childRef]);
+
   if (!isValidElement<TriggerProps>(children)) return children;
   const props = children.props;
 
   const trigger = cloneElement(children, {
-    ref: mergeRefs(props.ref, refs.setReference),
+    ref: triggerRef,
     onPointerEnter: (e) => {
       props.onPointerEnter?.(e);
       if (active && e.pointerType !== "touch") show();
@@ -152,29 +160,47 @@ export function Tooltip({
   return (
     <>
       {trigger}
-      <Portal>
-        <AnimatePresence>
-          {active && open && (
-            <div ref={refs.setFloating} style={floatingStyles} className="pointer-events-none z-600">
-              <motion.div
-                id={id}
-                role="tooltip"
-                initial={popIn.initial}
-                animate={popIn.animate}
-                exit={popIn.exit}
-                transition={popIn.transition}
-                style={{ transformOrigin: originFor(placement) }}
-                className={cn(
-                  "max-w-72 rounded-md bg-ink px-2 py-1 font-sans text-xs leading-snug font-medium text-canvas shadow-popover",
-                  className,
-                )}
-              >
+      {used.current && (
+        <Portal>
+          <AnimatePresence>
+            {active && open && (
+              <TooltipPanel id={id} anchor={anchor.current} side={side} className={className}>
                 {content}
-              </motion.div>
-            </div>
-          )}
-        </AnimatePresence>
-      </Portal>
+              </TooltipPanel>
+            )}
+          </AnimatePresence>
+        </Portal>
+      )}
     </>
+  );
+}
+
+function TooltipPanel({ id, anchor, side, className, children }: {
+  id: string;
+  anchor: HTMLElement | null;
+  side: Placement;
+  className?: string;
+  children: ReactNode;
+}) {
+  const { refs, floatingStyles, placement } = useAnchored({ open: true, placement: side, offset: 6 });
+  useLayoutEffect(() => refs.setReference(anchor), [refs, anchor]);
+  return (
+    <div ref={refs.setFloating} style={floatingStyles} className="pointer-events-none z-600">
+      <motion.div
+        id={id}
+        role="tooltip"
+        initial={popIn.initial}
+        animate={popIn.animate}
+        exit={popIn.exit}
+        transition={popIn.transition}
+        style={{ transformOrigin: originFor(placement) }}
+        className={cn(
+          "max-w-72 rounded-md bg-ink px-2 py-1 font-sans text-xs leading-snug font-medium text-canvas shadow-popover",
+          className,
+        )}
+      >
+        {children}
+      </motion.div>
+    </div>
   );
 }

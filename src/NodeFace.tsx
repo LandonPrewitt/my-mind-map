@@ -1,6 +1,7 @@
 import { memo, type CSSProperties } from "react";
-import { lightEdge, luminance } from "./lib/color";
+import { lightEdge, luminance, mutedColor } from "./lib/color";
 import { cn } from "./lib/cn";
+import { fitLabel } from "./engine/labelFit";
 import { measureText } from "./mapFonts";
 import type { MapFontId, NodeStyle } from "./schema/appearance";
 
@@ -159,12 +160,6 @@ function SymbolMark({ icon }: Pick<NodeStyle, "icon">) {
   }
 }
 
-function lines(name: string) {
-  if (name.length <= 20) return [name];
-  const at = name.lastIndexOf(" ", 18);
-  return at < 0 ? [name] : [name.slice(0, at), name.slice(at + 1)];
-}
-
 export function outline(
   width: number,
   height: number,
@@ -194,6 +189,10 @@ type FaceProps = {
   highlighted?: boolean;
   unresolved?: boolean;
   hideLabel?: boolean;
+  /** Less saturated, for nodes outside the selection. */
+  muted?: boolean;
+  /** Map zoom from `labelZoom`; names grow to fill the node as it gets smaller. */
+  zoom?: number;
 };
 
 export function highlightNode(inFocusView: boolean, isNeighbor: boolean, isOnPath: boolean) {
@@ -271,14 +270,15 @@ export const NodeFace = memo(function NodeFace({
   highlighted,
   unresolved,
   hideLabel,
+  muted,
+  zoom = 1,
 }: FaceProps) {
-  const color = style.color ?? inherited;
+  const color = muted ? mutedColor(style.color ?? inherited) : style.color ?? inherited;
   const solid = current || style.fill === "solid";
   const ink = solid ? contrast(color) : "var(--ink)";
   const radius =
     style.shape === "pill" ? 32 : style.shape === "rounded" ? 15 : 0;
   const path = outline(218, 64, radius, style.shape);
-  const words = lines(name);
   const strokeProps = borderStroke(
     unresolved && style.border !== "none" ? "dashed" : style.border,
     color,
@@ -310,7 +310,7 @@ export const NodeFace = memo(function NodeFace({
         style={lightModeStyle({ edge: color, width: 2.4 })}
         className={cn(
           strokeProps.stroke === color ? "light-edge" : "light-edge-width",
-          "transition-[stroke-width,stroke] duration-200 group-hover/node:stroke-ink group-focus-visible/node:stroke-ink",
+          "transition-[stroke-width,stroke] duration-[120ms] group-hover/node:stroke-ink group-focus-visible/node:stroke-ink",
           !current && !highlighted && "group-hover/node:[stroke-width:4px] group-focus-visible/node:[stroke-width:4px]",
         )}
       />
@@ -325,18 +325,18 @@ export const NodeFace = memo(function NodeFace({
         />
       )}
       {!hideLabel &&
-        words.map((word, j) => (
+        fitLabel(name, font, zoom).map((line, j) => (
           <text
             key={j}
             data-entity-title=""
             textAnchor="middle"
             dominantBaseline="central"
-            y={(j - (words.length - 1) / 2) * 15}
-            fontWeight={current ? 700 : 550}
-            fontSize={labelSize(word, words.length > 1 ? 13.5 : 19, font)}
+            y={line.y}
+            fontWeight={current ? 700 : zoom < 0.7 ? 650 : 550}
+            fontSize={line.size}
             fill={ink}
           >
-            {word}
+            {line.text}
           </text>
         ))}
     </>

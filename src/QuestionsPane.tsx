@@ -1,7 +1,8 @@
+import { formatTimestamp } from "./lib/dates";
 import type { LibraryNode } from "./engine/sharedNodes";
 import { NodeNameInput } from "./NodeNameInput";
 import type { Scene } from "./TourIllustration";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   isQuestionAnswered,
@@ -52,19 +53,6 @@ const fieldClass =
   "w-full rounded-control border border-line bg-canvas px-2.5 py-1.5 font-sans text-sm text-ink placeholder:text-muted focus-visible:border-accent focus-visible:outline-none";
 
 const textareaClass = cn(fieldClass, "resize-y leading-relaxed");
-
-function formatTimestamp(iso?: string): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
 
 function directionArrow(direction: Direction): string {
   if (direction === "both") return "↔";
@@ -469,7 +457,7 @@ export type QuestionsPaneProps = {
   onSaveBundle: (next: DatasetBundle) => Promise<{ ok: boolean; errors?: string[] }>;
 };
 
-export function QuestionsPane({
+export const QuestionsPane = memo(function QuestionsPane({
   tourScene,
   open,
   model,
@@ -903,7 +891,7 @@ export function QuestionsPane({
       </div>
     </aside>
   );
-}
+});
 
 function QuestionItem({
   question,

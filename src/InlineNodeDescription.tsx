@@ -64,6 +64,7 @@ export const NodeExpandButton = memo(function NodeExpandButton({
   color,
   solid,
   expanded,
+  small,
   tabIndex,
   onToggle,
   onHoverStart,
@@ -74,6 +75,8 @@ export const NodeExpandButton = memo(function NodeExpandButton({
   color: string;
   solid: boolean;
   expanded: boolean;
+  /** Too small to use at this zoom: leave the room to the name until the pointer is on the node. */
+  small?: boolean;
   tabIndex: number;
   onToggle: (id: string) => void;
   onHoverStart?: () => void;
@@ -94,10 +97,12 @@ export const NodeExpandButton = memo(function NodeExpandButton({
       data-expand-toggle={id}
       transform={`translate(${pos.x} ${pos.y})`}
       className={cn(
-        "group/expand cursor-pointer outline-none transition-opacity duration-200 ease-fluid motion-reduce:transition-none",
+        "group/expand cursor-pointer outline-none transition-opacity duration-[120ms] ease-fluid motion-reduce:transition-none",
         expanded
           ? "opacity-95"
-          : "opacity-55 hover:opacity-100 focus-visible:opacity-100 group-hover/node:opacity-85 group-focus-visible/node:opacity-90",
+          : small
+            ? "opacity-0 group-hover/node:opacity-85 focus-visible:opacity-100 group-focus-visible/node:opacity-90"
+            : "opacity-55 hover:opacity-100 focus-visible:opacity-100 group-hover/node:opacity-85 group-focus-visible/node:opacity-90",
       )}
       onPointerEnter={(e) => {
         e.stopPropagation();

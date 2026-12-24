@@ -320,39 +320,6 @@ function NavRow({
   );
 }
 
-/** One drawn glyph of the link-direction key (D09), named only for assistive tech and the tooltip. */
-function DirectionGlyph({ mode, color, label }: { mode: "none" | "one" | "both"; color: string; label: string }) {
-  return (
-    <Tooltip content={label} describe={false}>
-      <span
-        role="img"
-        aria-label={label}
-        tabIndex={0}
-        className="grid h-6 w-9 place-items-center rounded-md transition-colors hover:bg-accent/10 focus-visible:outline-2 focus-visible:outline-accent"
-      >
-        <svg width="28" height="10" viewBox="0 0 28 10" aria-hidden="true">
-          <line
-            x1={mode === "both" ? 5 : 1}
-            y1="5"
-            x2={mode === "none" ? 27 : 22}
-            y2="5"
-            stroke={color}
-            strokeWidth="1.6"
-            strokeDasharray={mode === "none" ? "4 3" : undefined}
-            className="transition-[stroke] duration-300"
-          />
-          {mode !== "none" && (
-            <path d="M20 1L28 5L20 9L21.5 5Z" fill={color} className="transition-[fill] duration-300" />
-          )}
-          {mode === "both" && (
-            <path d="M8 1L0 5L8 9L6.5 5Z" fill={color} className="transition-[fill] duration-300" />
-          )}
-        </svg>
-      </span>
-    </Tooltip>
-  );
-}
-
 export type GraphProps = {
   model: GraphModel;
   bundle: DatasetBundle;
@@ -3289,19 +3256,6 @@ export default function Graph({
       </AnimatePresence>
     </>
   ), stillDeps);
-  const directionKey = useMemo(() => (
-    <>
-            <div
-              role="group"
-              aria-label="Link direction key"
-              className={cn(toolCluster, "@max-[300px]:hidden")}
-            >
-              <DirectionGlyph mode="none" color={accent} label="Plain line: an association without direction" />
-              <DirectionGlyph mode="one" color={accent} label="Single arrow: a one-way relationship, read from source to target" />
-              <DirectionGlyph mode="both" color={accent} label="Arrows at both ends: the two influence each other" />
-            </div>
-    </>
-  ), stillDeps);
   const panelBody = useMemo(() => (
     <>
           {editorMode?.kind === "add-qa-note" ? (
@@ -4107,7 +4061,6 @@ export default function Graph({
                 </motion.div>
               )}
             </AnimatePresence>
-            {directionKey}
           </div>
           <AnimatePresence>
             {saveError && (

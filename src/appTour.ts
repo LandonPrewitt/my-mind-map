@@ -97,7 +97,7 @@ export const steps: TourStep[] = [
   {
     scene: "navigate",
     title: "Explore the grid",
-    text: "Drag empty space or scroll with two fingers to move the map, and pinch to zoom. To select several nodes and groups, hold the mouse still on empty space or inside a group until a small circle appears, then drag. Drag one of them to move them all.",
+    text: "Drag empty space or scroll with two fingers to move the map, and turn the mouse wheel or pinch to zoom. To select several nodes and groups, hold the mouse still on empty space or inside a group until a small circle appears, then drag. Drag one of them to move them all.",
     targets: ["fit"],
   },
   {

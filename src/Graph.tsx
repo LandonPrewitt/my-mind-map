@@ -4,6 +4,7 @@ import { fitBox, labelZoom, OVERVIEW_ZOOM, SMALL_BUTTON_ZOOM } from "./engine/la
 import { mutedColor } from "./lib/color";
 import { convertNode, hasChildren, previewNode, type NodePreview } from "./engine/nodePreview";
 import { viewHistory } from "./engine/viewHistory";
+import { createScrollDetector } from "./engine/wheelInput";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { MeaningIcon, NodeFace, Decoration, TextureDefs, borderStroke, contrast, dimmedOpacity, edgeOpacity, highlightNode, nodeOpacity, outline, lightModeStyle } from "./NodeFace";
 import { estimateText, mapFonts, useMapFont } from "./mapFonts";
@@ -1758,6 +1759,7 @@ export default function Graph({
       }
     });
     observer.observe(el);
+    const scrollKind = createScrollDetector();
     const wheel = (e: WheelEvent) => {
       if (e.target instanceof Element) {
         if (e.target.closest("input, select, button")) return;
@@ -1765,7 +1767,8 @@ export default function Graph({
       e.preventDefault();
       if (gesture.drag.current) return;
       const unit = e.deltaMode ? 25 : 1;
-      if (!e.ctrlKey && !e.metaKey) {
+      const pinch = e.ctrlKey || e.metaKey;
+      if (!pinch && scrollKind(e) === "trackpad") {
         stopGlide();
         const cam = camRef.current;
         trackInput({ ...cam, x: cam.x - e.deltaX * unit, y: cam.y - e.deltaY * unit });
@@ -1774,7 +1777,7 @@ export default function Graph({
       const r = el.getBoundingClientRect();
       // Browsers report a trackpad pinch as Ctrl + scroll in small steps, and a wheel notch as one big step.
       zoom(
-        Math.exp(-Math.max(-16, Math.min(16, e.deltaY * unit)) * 0.01),
+        Math.exp(pinch ? -Math.max(-16, Math.min(16, e.deltaY * unit)) * 0.01 : -e.deltaY * unit * 0.0016),
         e.clientX - r.left,
         e.clientY - r.top,
       );

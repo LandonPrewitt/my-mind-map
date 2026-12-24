@@ -5,6 +5,7 @@ import { mutedColor } from "./lib/color";
 import { convertNode, hasChildren, previewNode, type NodePreview } from "./engine/nodePreview";
 import { viewHistory } from "./engine/viewHistory";
 import { createScrollDetector } from "./engine/wheelInput";
+import { easeZoom } from "./engine/smoothZoom";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { MeaningIcon, NodeFace, Decoration, TextureDefs, borderStroke, contrast, dimmedOpacity, edgeOpacity, highlightNode, nodeOpacity, outline, lightModeStyle } from "./NodeFace";
 import { estimateText, mapFonts, useMapFont } from "./mapFonts";
@@ -571,7 +572,7 @@ export default function Graph({
 
   /*
    * Camera glide: programmatic view changes (fit, overview, back, zoom buttons) ease
-   * to their target instead of jumping. Pointer panning, wheel zoom and resizing stay
+   * to their target instead of jumping. Pointer panning, pinching and resizing stay
    * direct. A change that swaps the layout (entering or leaving the focused view) jumps
    * and cross-fades instead, since the old and new positions are unrelated.
    */
@@ -579,7 +580,9 @@ export default function Graph({
   sizeRef.current = size;
   const glideFrame = useRef(0);
   const glideTarget = useRef<Camera | null>(null);
+  const wheelZoom = useRef<{ k: number; speed: number; x: number; y: number } | null>(null);
   function stopGlide() {
+    wheelZoom.current = null;
     if (glideFrame.current) cancelAnimationFrame(glideFrame.current);
     glideFrame.current = 0;
     glideTarget.current = null;
@@ -1698,6 +1701,31 @@ export default function Graph({
     trackInput(zoomed(camRef.current, f, px, py));
   }
 
+  // Wheel notches add up to one target zoom, which the map then eases toward.
+  function zoomSmoothly(f: number, x: number, y: number) {
+    if (prefersReducedMotion()) return zoom(f, x, y);
+    const running = wheelZoom.current;
+    if (!running) stopGlide();
+    const k = zoomed({ ...camRef.current, k: running?.k ?? camRef.current.k }, f, x, y).k;
+    const state = { k, speed: running?.speed ?? 0, x, y };
+    wheelZoom.current = state;
+    glideTarget.current = zoomed(camRef.current, k / camRef.current.k, x, y);
+    if (running) return;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const state = wheelZoom.current;
+      if (!state) return;
+      const cam = camRef.current;
+      const next = easeZoom(cam.k, state.k, state.speed, Math.min(0.05, Math.max(0, now - last) / 1000));
+      last = Math.max(last, now);
+      state.speed = next.speed;
+      if (next.done) stopGlide();
+      else glideFrame.current = requestAnimationFrame(tick);
+      trackInput(zoomed(cam, next.k / cam.k, state.x, state.y));
+    };
+    glideFrame.current = requestAnimationFrame(tick);
+  }
+
   // Zoom buttons glide, building on a glide that is still running.
   function zoomStep(f: number) {
     const { w, h } = sizeRef.current;
@@ -1767,20 +1795,19 @@ export default function Graph({
       e.preventDefault();
       if (gesture.drag.current) return;
       const unit = e.deltaMode ? 25 : 1;
-      const pinch = e.ctrlKey || e.metaKey;
-      if (!pinch && scrollKind(e) === "trackpad") {
+      if (!e.ctrlKey && !e.metaKey && scrollKind(e) === "trackpad") {
         stopGlide();
         const cam = camRef.current;
         trackInput({ ...cam, x: cam.x - e.deltaX * unit, y: cam.y - e.deltaY * unit });
         return;
       }
       const r = el.getBoundingClientRect();
+      const x = e.clientX - r.left, y = e.clientY - r.top;
+      const delta = e.deltaY * unit;
       // Browsers report a trackpad pinch as Ctrl + scroll in small steps, and a wheel notch as one big step.
-      zoom(
-        Math.exp(pinch ? -Math.max(-16, Math.min(16, e.deltaY * unit)) * 0.01 : -e.deltaY * unit * 0.0016),
-        e.clientX - r.left,
-        e.clientY - r.top,
-      );
+      // A pinch is already smooth, so the map follows the fingers directly.
+      if ((e.ctrlKey || e.metaKey) && Math.abs(delta) < 50) zoom(Math.exp(-Math.max(-16, Math.min(16, delta)) * 0.01), x, y);
+      else zoomSmoothly(Math.exp(-delta * 0.0016), x, y);
     };
     el.addEventListener("wheel", wheel, { passive: false });
     return () => {

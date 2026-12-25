@@ -16,6 +16,26 @@ export function cameraTransform({ x, y, k }: Camera) {
   return `translate(${x + overscan} ${y + overscan}) scale(${k})`;
 }
 
+/**
+ * What the browser is told will change on the map's SVG. While "transform" is listed, it only
+ * stretches the pictures it has already drawn. That is fast, but descriptions are drawn as separate
+ * pictures and would stay blurry, so list it only while the map moves. "opacity" is always listed
+ * to keep the SVG on its own layer, so starting to move doesn't draw the whole map again.
+ */
+export const layerHint = { resting: "opacity", moving: "opacity, transform" };
+
+/** Moves the drawn map without redrawing it. */
+export function stretchLayer(style: Pick<CSSStyleDeclaration, "transform" | "willChange">, transform: string) {
+  style.willChange = layerHint.moving;
+  style.transform = transform;
+}
+
+/** The map was just redrawn at its real size, so everything on it can be drawn sharp again. */
+export function settleLayer(style: Pick<CSSStyleDeclaration, "transform" | "willChange">) {
+  style.willChange = layerHint.resting;
+  style.transform = "";
+}
+
 // Keep the SVG and grid under the pointer without reconciling the whole graph
 // for each event. Refresh labels and visible nodes before reaching the margin.
 export function useCamera() {
@@ -34,7 +54,7 @@ export function useCamera() {
   const cam = camRef.current;
   useLayoutEffect(() => {
     rendered.current = cam;
-    if (layer.current) layer.current.style.transform = "";
+    if (layer.current) settleLayer(layer.current.style);
   });
   useLayoutEffect(() => () => clearTimeout(timer.current), []);
 
@@ -53,7 +73,7 @@ export function useCamera() {
     if (layer.current) {
       const x = next.x - base.x * scale;
       const y = next.y - base.y * scale;
-      layer.current.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+      stretchLayer(layer.current.style, `translate(${x}px, ${y}px) scale(${scale})`);
     }
     if (grid.current) {
       const gap = Math.max(13, next.k * 42);

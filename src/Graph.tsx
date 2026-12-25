@@ -3673,7 +3673,6 @@ export default function Graph({
               width: `calc(100% + ${2 * overscan}px)`,
               height: `calc(100% + ${2 * overscan}px)`,
               transformOrigin: `${overscan}px ${overscan}px`,
-              willChange: "transform",
               overflow: "visible",
             }}
             onMouseDown={(e) => { clickCount.current = e.detail; }}

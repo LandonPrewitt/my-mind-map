@@ -55,5 +55,5 @@ UseAnimations (no Lucide Animated equivalent): trash (`trash2`), zoom-in (`zoomI
 zoom-out (`zoomOut`).
 
 Static Lucide drawings animated by hand in the same form, because neither library has them:
-book-open, code, heading, list, list-ordered, panel-right-close, square-code, strikethrough,
+arrow-both-ways (`move-horizontal`), book-open, code, draw-arrow (`move-up-right`), line, line-curved, line-dotted, line-straight, heading, list, list-ordered, panel-right-close, square-code, strikethrough,
 text-quote.

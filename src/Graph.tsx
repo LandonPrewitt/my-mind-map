@@ -8,6 +8,11 @@ import { createScrollDetector } from "./engine/wheelInput";
 import { LiveZoom, MapName } from "./MapName";
 import type { NamePlace } from "./engine/nameLayout";
 import { easeZoom } from "./engine/smoothZoom";
+import { ArrowControls } from "./ArrowControls";
+import { ArrowLayer, ArrowSketchLayer, type ArrowSpot } from "./ArrowLayer";
+import { ARROWS_SHORTCUT_KEY } from "./engine/arrowKeys";
+import { forwardAngle } from "./engine/arrowRoutes";
+import { useArrowTool } from "./useArrowTool";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { MeaningIcon, NodeFace, Decoration, TextureDefs, borderStroke, contrast, dimmedOpacity, edgeOpacity, highlightNode, nodeOpacity, outline, lightModeStyle } from "./NodeFace";
 import { estimateText, mapFonts, useMapFont } from "./mapFonts";
@@ -149,6 +154,7 @@ import { ArrowRightIcon } from "./components/icons/arrow-right";
 import { CheckIcon } from "./components/icons/check";
 import { ChevronRightIcon } from "./components/icons/chevron-right";
 import { CircleHelpIcon } from "./components/icons/circle-help";
+import { DrawArrowIcon } from "./components/icons/draw-arrow";
 import { EyeIcon } from "./components/icons/eye";
 import { EyeOffIcon } from "./components/icons/eye-off";
 import { ExpandIcon } from "./components/icons/expand";
@@ -710,9 +716,41 @@ export default function Graph({
   useEffect(() => () => window.clearTimeout(morphTimer.current), []);
 
   const fitScale = useMemo(() => fit(allPoints, [], size.w, size.h, 110).k, [allPoints, size]);
+  const drawingArrows = useRef(false);
   const gesture = useMapDrag(model, bundle, canEdit && !busy && !packed && !pathMode && !focus && (!editorMode || !!second),
     camRef, fitScale, trackInput, next => onSaveBundle(next, recordMove(moves, bundle)), triggerMorph,
-    { selection: multi, boxModel: pathMode || focus ? null : display, onCover: previewBoxed, onSelect: selectBoxed, spaceHeld });
+    { selection: multi, boxModel: pathMode || focus || drawingArrows.current ? null : display, onCover: previewBoxed, onSelect: selectBoxed, spaceHeld });
+  const arrows = useArrowTool({
+    bundle, canEdit, busy, blocked: pathMode || !!focus || !!editorMode,
+    prepare: () => {
+      if (focus) overview();
+      setPathMode(false);
+      setEditorMode(null);
+      clearSelection();
+    },
+    save: (next) => onSaveBundle(next),
+    isDragging: () => !!gesture.drag.current,
+    shortcutState: (e) => ({
+      isDragging: !!gesture.drag.current,
+      hasModal: hasOpenModalDialog(),
+      isEditableTarget: isEditableEventTarget(e.target),
+    }),
+    toMap: (clientX, clientY) => {
+      const { left, top } = surface!.getBoundingClientRect(), { x, y, k } = camRef.current;
+      return { x: (clientX - left - x) / k, y: (clientY - top - y) / k };
+    },
+  });
+  drawingArrows.current = arrows.on;
+  const arrowSpot = useRef<ArrowSpot>({});
+  // Only one thing is selected at a time.
+  const otherSelected = !!chosen || !!tag || boxed.length > 0;
+  useEffect(() => {
+    if (otherSelected) arrows.select("");
+  }, [otherSelected]);
+  const selectArrow = useStableCallback((id: string) => {
+    clearSelection();
+    arrows.select(id);
+  });
   const canModifyMap = canEdit && !busy && !packed && !editorMode && !gesture.preview;
   const canKeepPacked = packed && canEdit && !editorMode && !gesture.preview && !!offsets;
   async function keepPackedLayout() {
@@ -966,7 +1004,7 @@ export default function Graph({
       // A focused button still gets its Space press. A node only does if the keyboard moved
       // focus there; one that was just clicked would otherwise be picked again.
       const button = target.closest?.('button,a,summary,[role="button"],[role="switch"],[role="slider"]');
-      if (button && !(button.hasAttribute("data-concept") && !button.matches(":focus-visible"))) return;
+      if (button && !(button.matches("[data-concept],[data-arrow]") && !button.matches(":focus-visible"))) return;
       if (!button && target !== document.body && !surface?.contains(target)) return;
       e.preventDefault();
       e.stopPropagation();
@@ -1469,7 +1507,7 @@ export default function Graph({
       ? selectedGroupId
       : tag || selecting
         ? ""
-        : (!armed && !focus && !onlySelected && hover) || chosen;
+        : (!armed && !focus && !onlySelected && !arrows.on && hover) || chosen;
   const activeEntity = model.entityById.get(active || selectedGroupId || chosen);
   const accent = pathMode
     ? "var(--mint)"
@@ -1522,6 +1560,7 @@ export default function Graph({
 
   function clearSelection() {
     clearPair();
+    arrows.select("");
     arm("");
     choose("");
     peek("");
@@ -1783,7 +1822,7 @@ export default function Graph({
         if (e.target.closest("input, select, button")) return;
       }
       e.preventDefault();
-      if (gesture.drag.current) return;
+      if (gesture.drag.current || arrows.isDrawing()) return;
       const unit = e.deltaMode ? 25 : 1;
       if (!e.ctrlKey && !e.metaKey && scrollKind(e) === "trackpad") {
         stopGlide();
@@ -2560,6 +2599,32 @@ export default function Graph({
       ? { key: "locate", icon: LocateIcon, label: "Locate in map" }
       : null;
 
+  const arrowBox = (id: string) => {
+    const box = bounds(id);
+    return box && { ...box, isGroup: model.entityById.get(id)?.kind === "group" };
+  };
+  // Arrows join what the map shows right now, so they follow drags, packing and layout changes.
+  const arrowBoxes = useMemo(() => new Map(arrows.list.flatMap(({ from, to }) => [from, to]).flatMap((id) => {
+    const at = focus ? coords.get(id) : undefined;
+    const box = focus ? at && { center: at, halfW: 111, halfH: 34 } : arrowBox(id);
+    return box ? [[id, box] as const] : [];
+  })), [arrows.list, display, preview, focus, coords]);
+  const litNodes = useMemo(() => !hasHighlight ? null : new Set(pathMode ? pathNodeSet : [
+    active, second, ...multiSet,
+    ...(selectedGroupId ? members(model, selectedGroupId) : []),
+    ...(questionHighlightOn ? questionNodeSet : []),
+    ...(tag && !selectedGroupId ? display.concepts.filter((c) => display.matchesTag(tree, c.id, tag)).map((c) => c.id) : []),
+  ]), [hasHighlight, pathMode, pathNodeSet, active, second, multiSet, selectedGroupId, model, questionHighlightOn, questionNodeSet, tag, display, tree]);
+  const nodeName = useStableCallback((id: string) => model.entityById.get(id)?.name ?? id);
+  function outlineAround(id: string) {
+    const box = focus ? undefined : display.containers.find((b) => b.id === id);
+    if (box) {
+      const { rx, style } = groupHeader(box);
+      return outline(box.width + 12, box.height + 12, rx + 6, style.shape);
+    }
+    return outline(232, 78, 22, appearance[display.entityById.get(id)?.meaning ?? "concept"].shape);
+  }
+
   /** Where a group's name sits, so its box, name editor and description all line up. */
   function groupHeader(box: (typeof display.containers)[number], zoom = cam.k) {
     const entity = display.entityById.get(box.id);
@@ -2943,7 +3008,7 @@ export default function Graph({
   // Camera movement periodically re-renders Graph. These parts of the page do not
   // depend on the camera, the viewport size or the hovered concept, so they are built once
   // per change of everything else. Handlers inside read the camera and size through refs.
-  const stillDeps = [questionsOpen, panelOpen, clipboard, onCopyNode, model, layout, bundle, canEdit, busy, moves, persist, userState, onUpdateUserState, saved, storageMode, autoFocus, onChangeAutoFocus, expanded, onChangeExpanded, connectionView, largeVisual, chosen, focus, group, query, tag, armed, pathMode, pathFrom, pathTo, pathDirectedOnly, editorMode, openRelations, connectionFilter, onlySelected, preview, tree, confirm, panelKey, accent, last];
+  const stillDeps = [questionsOpen, panelOpen, clipboard, onCopyNode, model, layout, bundle, canEdit, busy, moves, persist, userState, onUpdateUserState, saved, storageMode, autoFocus, onChangeAutoFocus, expanded, onChangeExpanded, connectionView, largeVisual, chosen, focus, group, query, tag, armed, arrows.on, pathMode, pathFrom, pathTo, pathDirectedOnly, editorMode, openRelations, connectionFilter, onlySelected, preview, tree, confirm, panelKey, accent, last];
   const mapControls = useMemo(() => (
     <>
       <div className={cn(toolCluster, "pointer-events-auto col-start-1 row-start-2 max-w-full flex-wrap justify-between @max-[330px]:gap-0 @max-[330px]:[&_button]:size-7 @[600px]:col-start-2 @[600px]:row-start-1 @[600px]:justify-self-end")} role="group" aria-label="Map controls">
@@ -2997,6 +3062,17 @@ export default function Graph({
                 fromId: selectedGroupId || chosen || model.defaultConceptId,
               });
             }}
+          />
+        )}
+        {canEdit && (
+          <IconButton
+            icon={DrawArrowIcon}
+            label="Draw arrows"
+            tooltip={arrows.on ? `Stop drawing arrows (${ARROWS_SHORTCUT_KEY})` : `Draw arrows: drag from one node or group to another (${ARROWS_SHORTCUT_KEY})`}
+            aria-keyshortcuts={ARROWS_SHORTCUT_KEY}
+            variant="ghost" tooltipSide="bottom"
+            pressed={arrows.on}
+            onClick={arrows.toggle}
           />
         )}
         <AnimatePresence mode="popLayout" initial={false}>
@@ -3588,6 +3664,7 @@ export default function Graph({
             className={cn(
               "absolute block touch-none select-none",
               resizeSide ? resizeCursors[resizeSide] : gesture.box ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing",
+              arrows.on && !spaceHeld && "[&_[data-concept]]:cursor-crosshair! [&_[data-cluster]]:cursor-crosshair!",
               (spaceHeld || gesture.box) && "[&_*]:cursor-[inherit]!",
             )}
             style={{
@@ -3610,7 +3687,7 @@ export default function Graph({
                 document.activeElement.blur();
               }
               if (e.target !== e.currentTarget) emptyClicks.current = 0;
-              gesture.start(e);
+              if (spaceHeld || !arrows.start(e)) gesture.start(e);
             }}
             onDoubleClick={(e) => {
               // Pointer capture sends node clicks to the SVG too.
@@ -3623,13 +3700,18 @@ export default function Graph({
                 y: (e.clientY - rect.top - camRef.current.y) / camRef.current.k,
               });
             }}
-            onPointerMove={gesture.update}
-            onPointerCancel={(e) => { firstNode.current.id = ""; gesture.cancel(e); }}
-            onLostPointerCapture={gesture.cancel}
+            onPointerMove={(e) => { if (!arrows.move(e)) gesture.update(e); }}
+            onPointerLeave={arrows.leave}
+            onPointerCancel={(e) => { firstNode.current.id = ""; arrows.cancel(e); gesture.cancel(e); }}
+            onLostPointerCapture={(e) => { arrows.cancel(e); gesture.cancel(e); }}
             onPointerUp={(e) => {
+              if (arrows.finish(e)) {
+                firstNode.current.id = "";
+                return;
+              }
               if (gesture.finish(e)) {
                 const hit = document.elementFromPoint(e.clientX, e.clientY);
-                const node = hit?.closest("[data-concept],[data-cluster],[data-link]");
+                const node = hit?.closest("[data-concept],[data-cluster],[data-link],[data-arrow]");
                 emptyClicks.current = node ? 0 : emptyClicks.current + 1;
                 // Capture retargets clicks to the SVG. Auto-focus can move the
                 // first node away from the pointer before the second release.
@@ -3646,7 +3728,9 @@ export default function Graph({
                   emptyClicks.current = 0;
                   if (doubleClickAction(canModifyMap, first.onTitle) === "rename") startInlineTitleRename(target);
                   else open(target);
-                } else if (node?.hasAttribute("data-link"))
+                } else if (node?.hasAttribute("data-arrow"))
+                  selectArrow(node.getAttribute("data-arrow")!);
+                else if (node?.hasAttribute("data-link"))
                   explain(Number(node.getAttribute("data-link")));
                 else if (node?.hasAttribute("data-concept"))
                   pick(node.getAttribute("data-concept")!, e.shiftKey);
@@ -3742,6 +3826,9 @@ export default function Graph({
                 </g>
               ) : null}
               {connections}
+              <ArrowLayer arrows={arrows.list} boxes={arrowBoxes} instant={!!preview || packMoving} lit={litNodes}
+                selectedId={arrows.selected?.id ?? ""} onSelect={arrows.editable ? selectArrow : undefined}
+                nameOf={nodeName} spot={arrowSpot} />
               {handleBox && (!preview || preview.reshaping.includes(handleBox.id) && !preview.stretching) && (
                 <GroupHandles id={handleBox.id} box={handleBox} radius={groupHeader(handleBox).rx} active={resizeSide}
                   className={packMoving || preview ? undefined : boxClass} />
@@ -3981,6 +4068,7 @@ export default function Graph({
                   })}
                 </AnimatePresence>
               </g>
+              <ArrowSketchLayer sketch={arrows.sketch} boundsOf={arrowBox} outlineOf={outlineAround} />
               <CompactButton box={compactable && !preview && !packMoving ? handleBox : undefined}
                 disabled={busy} onCompact={compactSelection} />
               {gesture.box && (
@@ -4005,6 +4093,24 @@ export default function Graph({
               )}
             </g>
           </svg></LiveZoom>
+          <AnimatePresence>
+            {arrows.selected && arrowBoxes.has(arrows.selected.from) && arrowBoxes.has(arrows.selected.to) && (
+              <ArrowControls
+                key={arrows.selected.id}
+                arrow={arrows.selected}
+                angle={forwardAngle(arrowBoxes.get(arrows.selected.from)!, arrowBoxes.get(arrows.selected.to)!)}
+                from={nodeName(arrows.selected.from)}
+                to={nodeName(arrows.selected.to)}
+                spot={arrowSpot}
+                camera={camRef}
+                size={sizeRef}
+                follow={camera.follow}
+                docked={arrows.on}
+                onChange={arrows.change}
+                onRemove={arrows.remove}
+              />
+            )}
+          </AnimatePresence>
           <AnimatePresence>
             {hovered && hoveredPoint && !preview && !expandedNodeSet.has(hovered.id) && (
               <motion.div

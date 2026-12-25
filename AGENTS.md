@@ -24,6 +24,14 @@ Say **node** for any item on a map. A **parent** (a group) contains other nodes,
 - Keep `sharedId` when a node changes between parent and child. Remove it when making an independent copy, such as a paste or a cloned map.
 - Use `NodeNameInput` wherever a new node is named, so it suggests nodes from other maps.
 
+## Arrows are not relationships
+
+Arrows (`bundle.arrows`, saved in `arrows.json`) are only drawn on one map. Relationships say how two nodes connect.
+
+- Keep arrows out of anything that reads relationships: paths, filters, the side panel, questions and `SHARED_FIELDS`.
+- Either end can be a node or a group. When you change how nodes or groups are moved, copied, deleted or given new ids, check that their arrows still follow.
+- Change arrows only through `src/engine/arrows.ts`, and read them with `arrowsOf`.
+
 ## Testing in isolation
 
 Several agents may work in separate Git worktrees at the same time. These things are shared unless you separate them:

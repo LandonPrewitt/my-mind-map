@@ -2,6 +2,7 @@ export * from "./primitives";
 export * from "./subject";
 export * from "./concepts";
 export * from "./relationships";
+export * from "./arrows";
 export * from "./questions";
 export * from "./taxonomy";
 export * from "./learning-path";

@@ -5,6 +5,7 @@ import path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin, Connect } from "vite";
 import {
+  ArrowsFileSchema,
   ConceptsFileSchema,
   LayoutFileSchema,
   LearningPathFileSchema,
@@ -18,6 +19,7 @@ import {
   type Attachment,
   type DatasetBundle,
 } from "./src/schema/index.ts";
+import { dropBrokenArrows } from "./src/engine/arrows.ts";
 import {
   allNodes,
   applySharedNode,
@@ -183,7 +185,7 @@ async function loadBundleFromDir(dir: string): Promise<DatasetBundle> {
   async function optional<T>(file: string, schema: { parse(data: unknown): T }) {
     return await exists(path.join(dir, file)) ? schema.parse(await read(file)) : undefined;
   }
-  const [subject, concepts, relationships, taxonomy, learningPath, layout, questions] = await Promise.all([
+  const [subject, concepts, relationships, taxonomy, learningPath, layout, questions, arrows] = await Promise.all([
     read("subject.json").then(data => SubjectSchema.parse(data)),
     read("concepts.json").then(data => ConceptsFileSchema.parse(data)),
     read("relationships.json").then(data => RelationshipsFileSchema.parse(data)),
@@ -191,9 +193,10 @@ async function loadBundleFromDir(dir: string): Promise<DatasetBundle> {
     optional("learning-path.json", LearningPathFileSchema),
     optional("layout.json", LayoutFileSchema),
     optional("questions.json", QuestionsFileSchema),
+    optional("arrows.json", ArrowsFileSchema),
   ]);
 
-  return { subject, concepts, relationships, taxonomy, learningPath, layout, questions };
+  return dropBrokenArrows({ subject, concepts, relationships, taxonomy, learningPath, layout, questions, arrows });
 }
 
 async function writeBundleToDir(dir: string, bundle: DatasetBundle): Promise<void> {
@@ -258,6 +261,13 @@ async function writeBundleToDir(dir: string, bundle: DatasetBundle): Promise<voi
     );
   } else if (await exists(questionsPath)) {
     writes.push(fs.unlink(questionsPath));
+  }
+
+  const arrowsPath = path.join(dir, "arrows.json");
+  if (bundle.arrows?.arrows.length) {
+    writes.push(fs.writeFile(arrowsPath, JSON.stringify(bundle.arrows, null, 2) + "\n", "utf8"));
+  } else if (await exists(arrowsPath)) {
+    writes.push(fs.unlink(arrowsPath));
   }
 
   await Promise.all(writes);
@@ -459,6 +469,11 @@ function parseBundlePayload(raw: unknown): {
     );
   }
 
+  const arrows = obj.arrows !== undefined ? ArrowsFileSchema.safeParse(obj.arrows) : undefined;
+  if (arrows && !arrows.success) {
+    errors.push(...arrows.error.issues.map((i) => `arrows.${i.path.join(".")}: ${i.message}`));
+  }
+
   if (
     errors.length > 0 ||
     !subject.success ||
@@ -470,7 +485,7 @@ function parseBundlePayload(raw: unknown): {
   }
 
   return {
-    bundle: {
+    bundle: dropBrokenArrows({
       subject: subject.data,
       concepts: concepts.data,
       relationships: relationships.data,
@@ -478,7 +493,8 @@ function parseBundlePayload(raw: unknown): {
       learningPath: learningPath?.success ? learningPath.data : undefined,
       layout: layout?.success ? layout.data : undefined,
       questions: questions?.success ? questions.data : undefined,
-    },
+      arrows: arrows?.success ? arrows.data : undefined,
+    }),
     errors: [],
   };
 }

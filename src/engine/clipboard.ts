@@ -1,5 +1,6 @@
-﻿import type { Category, Concept, DatasetBundle, Group, Point, Relationship } from "../schema";
+﻿import type { Arrow, Category, Concept, DatasetBundle, Group, Point, Relationship } from "../schema";
 import type { GraphModel } from "./graphModel";
+import { arrowsOf, unusedArrowId, withArrows } from "./arrows";
 import { groupTree, manualContainers, members, pin, settleEdit } from "./spatial";
 
 export type NodeClipboard = {
@@ -9,6 +10,7 @@ export type NodeClipboard = {
   group?: Group;
   concepts: Concept[];
   relationships: Relationship[];
+  arrows: Arrow[];
   categories: Category[];
   positions: Record<string, Point>;
 };
@@ -20,6 +22,7 @@ export function copyNode(bundle: DatasetBundle, model: GraphModel, id: string): 
   const group = groupTree(bundle.subject.groups).get(id)?.group;
   const concepts = bundle.concepts.concepts.filter(c => ids.has(c.id));
   const relationships = bundle.relationships.relationships.filter(r => ids.has(r.from) && ids.has(r.to));
+  const arrows = arrowsOf(bundle).filter(a => ids.has(a.from) && ids.has(a.to));
   const positions = Object.fromEntries([...ids].map(key => [key, model.boundsById.get(key)!.center]));
 
   // A term outside the selection can still be a tag, without importing its node.
@@ -38,7 +41,7 @@ export function copyNode(bundle: DatasetBundle, model: GraphModel, id: string): 
   }
   return structuredClone({
     id, name: entity.name, isGroup: !!group, group: group && { ...group, color: entity.color },
-    concepts, relationships, categories, positions,
+    concepts, relationships, arrows, categories, positions,
   });
 }
 
@@ -51,7 +54,7 @@ function unique(used: Set<string>, base: string, separator = "-") {
 }
 
 export function pasteNode(bundle: DatasetBundle, model: GraphModel, clip: NodeClipboard, point: Point) {
-  const { group, concepts, relationships, categories, positions } = structuredClone(clip);
+  const { group, concepts, relationships, arrows, categories, positions } = structuredClone(clip);
   const existing = new Map(bundle.taxonomy.categories.map(c => [c.id, c]));
   const used = new Set([...model.entityById.keys(), ...existing.keys()]);
   const ids = new Map(Object.keys(positions).map(key => [key, unique(used, key)]));
@@ -100,7 +103,15 @@ export function pasteNode(bundle: DatasetBundle, model: GraphModel, clip: NodeCl
     if (r.id) r.id = unique(links, r.id);
   }
 
-  const next = pin(bundle, model);
+  const arrowIds = new Set(arrowsOf(bundle).map(a => a.id));
+  for (const a of arrows) {
+    a.from = resolve(a.from);
+    a.to = resolve(a.to);
+    a.id = unusedArrowId(arrowIds);
+    arrowIds.add(a.id);
+  }
+
+  const next = withArrows(pin(bundle, model), arrows.length ? [...arrowsOf(bundle), ...arrows] : arrowsOf(bundle));
   next.subject = { ...bundle.subject, groups: [...bundle.subject.groups, ...groups] };
   next.concepts = { concepts: [...bundle.concepts.concepts, ...concepts] };
   next.relationships = { relationships: [...bundle.relationships.relationships, ...relationships] };

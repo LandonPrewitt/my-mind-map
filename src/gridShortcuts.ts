@@ -1,4 +1,5 @@
 import type { ShortcutKeyEvent } from "./engine/selection";
+import { ARROWS_SHORTCUT_KEY } from "./engine/arrowKeys";
 import { isMac } from "./lib/platform";
 
 export type ShortcutScene = "keys-node" | "keys-save" | "keys-view" | "keys-edit" | "keys-mouse";
@@ -41,6 +42,7 @@ export const gridShortcuts: Record<ShortcutScene, GridShortcut[]> = {
     { keys: [mod, "V"], does: "Paste it", matches: withMod("v") },
     { keys: [mod, "Z"], does: "Undo a move", matches: withMod("z") },
     { keys: [mod, "Shift", "Z"], does: "Redo a move", matches: e => withMod("z", true)(e) || withMod("y")(e) },
+    { keys: [ARROWS_SHORTCUT_KEY], does: "Draw arrows, or stop drawing", matches: plain(ARROWS_SHORTCUT_KEY) },
   ],
   "keys-mouse": [
     { keys: ["Space", "Drag"], does: "Move the map, even from a node", matches: held(" ") },

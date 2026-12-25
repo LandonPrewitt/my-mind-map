@@ -1,3 +1,4 @@
+import type { ArrowsFile } from "./arrows";
 import type { ConceptsFile } from "./concepts";
 import type { LayoutFile } from "./layout";
 import type { LearningPathFile } from "./learning-path";
@@ -16,6 +17,8 @@ export type DatasetBundle = {
   learningPath?: LearningPathFile;
   layout?: LayoutFile;
   questions?: QuestionsFile;
+  /** Drawn arrows, separate from relationships. Left out when the map has none. */
+  arrows?: ArrowsFile;
 };
 
 export type ValidationSeverity = "error" | "warning";
@@ -558,6 +561,26 @@ export function validateDataset(
         }
       }
     }
+  }
+
+  // 8. Arrows (optional). A broken one is skipped when drawing and dropped on save, so it never blocks a map.
+  const arrowIds = new Set<string>();
+  for (const arrow of bundle.arrows?.arrows ?? []) {
+    const problem = arrowIds.has(arrow.id)
+      ? "repeats an arrow id"
+      : arrow.from === arrow.to
+        ? "points to itself"
+        : [arrow.from, arrow.to].some((id) => !conceptMap.has(id) && !allGroupEntities.has(id))
+          ? "has an end that is not on this map"
+          : "";
+    arrowIds.add(arrow.id);
+    if (!problem) continue;
+    issues.push({
+      severity: "warning",
+      code: "BROKEN_ARROW",
+      file: "arrows.json",
+      message: `Arrow "${arrow.id}" (${arrow.from} -> ${arrow.to}) ${problem}, so it is not shown.`,
+    });
   }
 
   const errors = issues.filter((i) => i.severity === "error");

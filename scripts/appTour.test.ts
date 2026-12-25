@@ -34,6 +34,8 @@ assert.equal(press("keys-view", { key: DETAILS_PANEL_SHORTCUT_KEY }).length, 1);
 assert.deepEqual(press("keys-edit", { key: "z", ctrlKey: true }), ["Undo a move"]);
 assert.deepEqual(press("keys-edit", { key: "Z", ctrlKey: true, shiftKey: true }), ["Redo a move"]);
 assert.deepEqual(press("keys-edit", { key: "c" }), []);
+assert.deepEqual(press("keys-edit", { key: "a" }), ["Draw arrows, or stop drawing"]);
+assert.deepEqual(press("keys-edit", { key: "a", ctrlKey: true }), []);
 assert.equal(press("keys-mouse", { key: "Shift" }).length, 2);
 assert.deepEqual(press("keys-mouse", { key: " " }), ["Move the map, even from a node"]);
 

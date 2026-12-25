@@ -117,8 +117,8 @@ export const steps: TourStep[] = [
   },
   {
     scene: "keys-edit",
-    title: "Copy, paste and undo",
-    text: "Reuse a node or a whole group, and take back a move you did not mean to make.",
+    title: "Copy, undo and draw",
+    text: "Reuse a node or a whole group, and take back a move you did not mean to make. To draw an arrow, press A and drag from one node or group to another.",
   },
   {
     scene: "keys-mouse",

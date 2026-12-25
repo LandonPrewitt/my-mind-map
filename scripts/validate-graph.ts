@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import type { z } from "zod";
 import {
+  ArrowsFileSchema,
   ConceptsFileSchema,
   getSourceUrl,
   LayoutFileSchema,
@@ -227,6 +228,7 @@ async function validateDirectory(dir: string, verifyUrls: boolean): Promise<bool
   );
   const layout = await readAndParse(dir, "layout.json", LayoutFileSchema, false, schemaIssues);
   const questions = await readAndParse(dir, "questions.json", QuestionsFileSchema, false, schemaIssues);
+  const arrows = await readAndParse(dir, "arrows.json", ArrowsFileSchema, false, schemaIssues);
 
   const label = path.relative(REPO_ROOT, dir).startsWith("..") ? dir : path.relative(REPO_ROOT, dir);
 
@@ -246,6 +248,7 @@ async function validateDirectory(dir: string, verifyUrls: boolean): Promise<bool
     learningPath,
     layout,
     questions,
+    arrows,
   };
 
   const result = validateDataset(bundle, { expectedSlug: folderName });

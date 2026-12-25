@@ -24,6 +24,8 @@ export function useCamera() {
   const grid = useRef<HTMLDivElement>(null);
   const tooltip = useRef<HTMLDivElement>(null);
   const tooltipPoint = useRef<{ x: number; y: number } | undefined>(undefined);
+  /** Called on every camera frame, to keep something outside the SVG in place without a redraw. */
+  const follow = useRef<(() => void) | null>(null);
   const percentage = useRef<HTMLSpanElement>(null);
   const rendered = useRef(camRef.current);
   const [liveZoom] = useState(createLiveZoom);
@@ -63,6 +65,7 @@ export function useCamera() {
       tooltip.current.style.left = next.x + point.x * next.k + "px";
       tooltip.current.style.top = next.y + (point.y - 34) * next.k - 8 + "px";
     }
+    follow.current?.();
     if (percentage.current) percentage.current.textContent = Math.round(next.k * 100) + "%";
 
     const ratio = 1 / scale;
@@ -79,5 +82,5 @@ export function useCamera() {
       timer.current = window.setTimeout(() => move(camRef.current), 85);
     }
   }
-  return { cam, camRef, layer, grid, tooltip, tooltipPoint, percentage, liveZoom, move, track };
+  return { cam, camRef, layer, grid, tooltip, tooltipPoint, follow, percentage, liveZoom, move, track };
 }

@@ -1,4 +1,5 @@
 import {
+  ArrowsFileSchema,
   ConceptsFileSchema,
   LayoutFileSchema,
   LearningPathFileSchema,
@@ -39,6 +40,7 @@ function getBundledDemos(): Map<string, DatasetBundle> {
         : undefined,
       layout: files.layout ? LayoutFileSchema.parse(files.layout) : undefined,
       questions: files.questions ? QuestionsFileSchema.parse(files.questions) : undefined,
+      ...(files.arrows ? { arrows: ArrowsFileSchema.parse(files.arrows) } : {}),
     });
   }
   return bundles;

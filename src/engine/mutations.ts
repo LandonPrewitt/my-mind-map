@@ -9,6 +9,7 @@ import {
   type Source,
   type StudyQuestion,
 } from "../schema";
+import { arrowsOf, withArrows } from "./arrows";
 import { groupTree, membership } from "./spatial";
 import { pickUnusedColor, uniqueGroupColors } from "./groupColors";
 import { relationshipKey } from "./questions";
@@ -341,7 +342,8 @@ export function deleteConceptFromBundle(
     layout,
     questions,
   };
-  return parentId ? dissolveEmptyGroups(next, [parentId]) : next;
+  const connected = withArrows(next, arrowsOf(next).filter((a) => a.from !== conceptId && a.to !== conceptId));
+  return parentId ? dissolveEmptyGroups(connected, [parentId]) : connected;
 }
 
 export function addRelationshipToBundle(

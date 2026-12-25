@@ -47,6 +47,7 @@ export const gridShortcuts: Record<ShortcutScene, GridShortcut[]> = {
     { keys: ["Shift", "Click"], does: "Connect the selected node to another", matches: held("Shift") },
     { keys: ["Shift", "Drag"], does: "Move over a node without joining it", matches: held("Shift") },
     { keys: [isMac ? "⌥" : "Alt", "Drag"], does: "Move freely, without snapping", matches: held("Alt") },
+    { keys: [mod, "Drag"], does: "Stretch the group a node or group is in", matches: held(isMac ? "Meta" : "Control") },
   ],
 };
 

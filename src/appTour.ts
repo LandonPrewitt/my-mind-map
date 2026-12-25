@@ -123,7 +123,7 @@ export const steps: TourStep[] = [
   {
     scene: "keys-mouse",
     title: "Hold a key while you use the mouse",
-    text: "Hold Space to move the map even when you start on a node. Select a node first, then hold Shift and click another to connect them. The last two change how dragging works.",
+    text: "Hold Space to move the map even when you start on a node. Select a node first, then hold Shift and click another to connect them. The last three change how dragging works. To resize a selected group, drag its edges. The button above it makes the group compact again.",
   },
   {
     scene: "path",

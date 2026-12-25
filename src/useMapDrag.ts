@@ -3,11 +3,21 @@ import type { DatasetBundle, Point } from "./schema";
 import type { GraphModel } from "./engine/graphModel";
 import { dropTarget, itemsInBox, members, moveEntity, parentOf, willDissolveGroups } from "./engine/spatial";
 import { snapGroupDrag, type AlignmentGuide } from "./engine/snap";
+import {
+  keepArrangement, mixBox, resizeBoxes, resizeGroup, stretchBoxes, stretchedGroups, type BoxShape, type ResizeSide,
+} from "./engine/groupShape";
 
 /** How long to hold still on empty space, or inside a group, before a drag draws a selection box instead of moving something. */
 export const HOLD_MS = 300;
 
+/** How long boxes take to follow when Ctrl or Cmd is pressed or let go during a drag. */
+const SWITCH_MS = 160;
+/** Letting go of Ctrl or Cmd this shortly before the mouse button still counts as holding it. */
+const RELEASE_GRACE_MS = 180;
+
 type Camera = Point & { k: number };
+/** What a drag needs to know about the pointer, kept so a key press alone can redraw it. */
+type Pointer = Pick<PointerEvent<SVGSVGElement>, "clientX" | "clientY" | "shiftKey" | "altKey" | "ctrlKey" | "metaKey" | "currentTarget">;
 type Gesture = {
   pointer: number;
   start: Point;
@@ -23,6 +33,15 @@ type Gesture = {
   /** Everything picked up with `id`: the whole selection, or just that item. */
   ids: string[];
   moving: Set<string>;
+  /** The handle being dragged, when this resizes a group instead of moving it. */
+  resize?: { id: string; side: ResizeSide };
+  last?: Pointer;
+  /** Whether the item is held inside its group, and when that last changed. */
+  stretching?: boolean;
+  switched: number;
+  released: number;
+  frame: number;
+  timer?: ReturnType<typeof setTimeout>;
 };
 export type DragConversion = { grouped?: string; dissolved: string[] };
 type Preview = {
@@ -34,8 +53,15 @@ type Preview = {
   /** How many selected items move while keeping their groups; 0 when they join `target`. */
   staying: number;
   guides: AlignmentGuide[];
+  /** The dragged items stay in their groups, which stretch around them. */
+  stretching: boolean;
+  /** The groups being stretched or resized. */
+  reshaping: string[];
+  /** Boxes that differ from the saved ones: those groups and every group around them. */
+  boxes: Map<string, BoxShape>;
 };
 type Event = PointerEvent<SVGSVGElement>;
+const unswitched = { switched: -Infinity, released: -Infinity, frame: 0 };
 
 export function zoomAt(cam: Camera, factor: number, from: Point, to: Point, fitScale: number): Camera {
   // A large map can already be smaller than the usual zoom floor when fitted.
@@ -54,7 +80,7 @@ function pinchGeometry(a: Point, b: Point, rect: DOMRect) {
   };
 }
 
-function mapPoint(e: Event, cam: Camera): Point {
+function mapPoint(e: Pointer, cam: Camera): Point {
   const rect = e.currentTarget.parentElement!.getBoundingClientRect();
   return { x: (e.clientX - rect.left - cam.x) / cam.k, y: (e.clientY - rect.top - cam.y) / cam.k };
 }
@@ -82,6 +108,8 @@ export function useMapDrag(
 
   function end(d: Gesture) {
     clearTimeout(d.hold);
+    clearTimeout(d.timer);
+    if (d.frame) cancelAnimationFrame(d.frame);
     drag.current = null;
     showBox(null);
   }
@@ -110,7 +138,34 @@ export function useMapDrag(
       window.removeEventListener("keydown", stop, true);
     };
   });
-  useEffect(() => () => clearTimeout(drag.current?.hold), []);
+  useEffect(() => () => { if (drag.current) end(drag.current); }, []);
+
+  // Pressing or letting go of Ctrl or Cmd takes effect without moving the mouse.
+  useEffect(() => {
+    function onModifier(e: KeyboardEvent) {
+      const d = drag.current;
+      if ((e.key !== "Control" && e.key !== "Meta") || !d?.last || !d.id || d.resize) return;
+      const down = e.type === "keydown";
+      d.last = { ...d.last, ctrlKey: down && e.key === "Control", metaKey: down && e.key === "Meta" };
+      if (!down && d.stretching) d.released = performance.now();
+      clearTimeout(d.timer);
+      if (down) refresh();
+      else d.timer = setTimeout(refresh, RELEASE_GRACE_MS + 1);
+    }
+    window.addEventListener("keydown", onModifier);
+    window.addEventListener("keyup", onModifier);
+    return () => {
+      window.removeEventListener("keydown", onModifier);
+      window.removeEventListener("keyup", onModifier);
+    };
+  });
+
+  const latest = useRef(movePreview);
+  latest.current = movePreview;
+  function refresh() {
+    const d = drag.current;
+    if (d?.last && d.moved) latest.current(d, d.last);
+  }
 
   function start(e: Event) {
     if (e.pointerType === "touch" && touches.current.size === 1 && drag.current) {
@@ -120,20 +175,21 @@ export function useMapDrag(
       e.currentTarget.setPointerCapture(e.pointerId);
       pinch.current = pinchGeometry(first, second, e.currentTarget.parentElement!.getBoundingClientRect());
       // Cancel any node preview. Neither finger may commit a move after pinching.
-      drag.current = { ...drag.current, id: undefined, cam: camera.current, moved: true };
+      drag.current = { ...drag.current, id: undefined, resize: undefined, cam: camera.current, moved: true };
       show(null);
       return;
     }
     if (e.button !== 0 || drag.current || !e.isPrimary) return;
     if (e.pointerType === "touch") touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const panning = spaceHeld;
-    const node = panning ? null : (e.target as Element).closest("[data-concept],[data-cluster]");
+    const node = panning ? null : (e.target as Element).closest("[data-resize],[data-concept],[data-cluster]");
+    const resized = enabled && node?.getAttribute("data-resize");
     const id = enabled && node ? node.getAttribute("data-concept") ?? node.getAttribute("data-cluster") : null;
     // Grabbing something inside a selected group grabs that group, along with the rest of the selection.
     const grabbed = id ? selection.find(item => members(model, item).has(id)) : undefined;
     const ids = grabbed ? selection : id ? [id] : [];
-    // A group's title always drags the group, as do Shift and Alt.
-    const inGroup = !e.shiftKey && !e.altKey && (e.target as Element).matches("[data-cluster]:not([data-entity-title])");
+    // A group's title always drags the group, as do Shift, Alt, Ctrl and Cmd.
+    const inGroup = !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && (e.target as Element).matches("[data-cluster]:not([data-entity-title])");
     // Touch has no Space key, so one finger keeps panning.
     const boxing = !panning && !!boxModel && e.pointerType !== "touch" && (e.target === e.currentTarget || inGroup);
     const d: Gesture = drag.current = {
@@ -142,6 +198,8 @@ export function useMapDrag(
       id: grabbed ?? id ?? undefined,
       ids,
       moving: new Set(ids.flatMap(item => [...members(model, item)])),
+      ...(resized && { resize: { id: resized, side: node!.getAttribute("data-side") as ResizeSide } }),
+      ...unswitched,
     };
     if (boxing) {
       const corner = mapPoint(e, camera.current);
@@ -184,22 +242,67 @@ export function useMapDrag(
       }
       return;
     }
-    if (!d.id) {
+    d.last = {
+      clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey, altKey: e.altKey,
+      ctrlKey: e.ctrlKey, metaKey: e.metaKey, currentTarget: e.currentTarget,
+    };
+    if (!d.id && !d.resize) {
       pan({ ...d.cam, x: d.cam.x + x, y: d.cam.y + y });
       return;
     }
+    return movePreview(d, d.last);
+  }
+
+  /** Shows where the drag would leave things. */
+  function movePreview(d: Gesture, e: Pointer): Preview | undefined {
     const cam = camera.current;
-    const rawDelta = { x: x / cam.k, y: y / cam.k };
-    const drop = e.shiftKey ? "" : dropTarget(model, d.moving, mapPoint(e, cam));
+    const rawDelta = { x: (e.clientX - d.start.x) / cam.k, y: (e.clientY - d.start.y) / cam.k };
+    if (d.resize) {
+      const { id, side } = d.resize;
+      const next: Preview = {
+        delta: rawDelta, target: "", targetIsConcept: false, dissolving: [], staying: 0, moving: d.moving, guides: [],
+        stretching: false, reshaping: [id], boxes: resizeBoxes(model, id, side, rawDelta),
+      };
+      show(next);
+      return next;
+    }
+    if (!d.id) return;
+
+    const parents = stretchedGroups(model, d.ids);
+    const now = performance.now();
+    const stretching = parents.length > 0 &&
+      (e.ctrlKey || e.metaKey || (!!d.stretching && now - d.released < RELEASE_GRACE_MS));
+    if (stretching !== d.stretching) {
+      if (d.stretching !== undefined) d.switched = now;
+      d.stretching = stretching;
+    }
+    const drop = stretching ? parentOf(model, d.id) : e.shiftKey ? "" : dropTarget(model, d.moving, mapPoint(e, cam));
     // A selection can span groups. Unless the grabbed item changes group, each item stays in its own.
     const staying = d.ids.length > 1 && drop === parentOf(model, d.id) ? d.ids.length : 0;
-    const target = staying ? "" : drop;
+    const target = staying || stretching ? "" : drop;
     const targetIsConcept = !!target && model.conceptById.has(target);
-    const dissolving = staying ? [] : willDissolveGroups(model, d.ids, target);
+    const dissolving = staying || stretching ? [] : willDissolveGroups(model, d.ids, target);
     const { delta, guides } = e.altKey
       ? { delta: rawDelta, guides: [] }
       : snapGroupDrag(model, d.id, d.moving, drop, rawDelta, cam.k);
-    const next = { delta, target, targetIsConcept, dissolving, staying, moving: d.moving, guides };
+    // Pressing or letting go of the key partway eases the boxes instead of making them jump.
+    const turned = Math.min(1, (now - d.switched) / SWITCH_MS);
+    const share = stretching ? turned : 1 - turned;
+    const boxes = share > 0 ? stretchBoxes(model, d.ids, d.moving, delta) : new Map<string, BoxShape>();
+    if (share > 0 && share < 1) {
+      for (const [id, box] of boxes) {
+        const { center, halfW, halfH } = model.boundsById.get(id)!;
+        boxes.set(id, mixBox({ center, width: halfW * 2, height: halfH * 2 }, box, share));
+      }
+    }
+    if (turned < 1) {
+      cancelAnimationFrame(d.frame);
+      d.frame = requestAnimationFrame(refresh);
+    }
+    const next: Preview = {
+      delta, target, targetIsConcept, dissolving, staying, moving: d.moving, guides,
+      stretching, reshaping: stretching ? parents : [], boxes,
+    };
     show(next);
     return next;
   }
@@ -208,7 +311,7 @@ export function useMapDrag(
     if (!touches.current.delete(e.pointerId) || !pinch.current) return false;
     pinch.current = null;
     const [[pointer, start]] = touches.current;
-    drag.current = { pointer, start, cam: camera.current, ids: [], moving: new Set(), moved: true };
+    drag.current = { pointer, start, cam: camera.current, ids: [], moving: new Set(), moved: true, ...unswitched };
     return true;
   }
 
@@ -226,7 +329,12 @@ export function useMapDrag(
     const result = update(e);
     end(d);
     if (d.covered && d.moved) onSelect(d.covered);
-    if (result && d.id && enabled) {
+    if (result && d.resize && enabled) {
+      void save(resizeGroup(bundle, model, d.resize.id, d.resize.side, result.delta)).finally(() => show(null));
+    } else if (result?.stretching && enabled) {
+      void save(keepArrangement(moveEntity(bundle, model, d.ids, null, result.delta), result.reshaping))
+        .finally(() => show(null));
+    } else if (result && d.id && enabled) {
       if (result.targetIsConcept || result.dissolving.length) {
         onConvert({
           grouped: result.targetIsConcept ? result.target : undefined,
@@ -236,7 +344,7 @@ export function useMapDrag(
       void save(moveEntity(bundle, model, d.ids, result.staying ? null : result.target, result.delta))
         .finally(() => show(null));
     } else show(null);
-    return !d.moved;
+    return !d.moved && !d.resize;
   }
 
   function position(id: string, p: Point) {
@@ -244,5 +352,11 @@ export function useMapDrag(
     return { x: p.x + preview.delta.x, y: p.y + preview.delta.y };
   }
 
-  return { start, update, cancel, finish, position, preview, box, drag };
+  /** A group's box as it is drawn right now. */
+  function boxOf<T extends BoxShape & { id: string }>(saved: T): T {
+    const reshaped = preview?.boxes.get(saved.id);
+    return reshaped ? { ...saved, ...reshaped } : { ...saved, center: position(saved.id, saved.center) };
+  }
+
+  return { start, update, cancel, finish, position, boxOf, preview, box, drag };
 }

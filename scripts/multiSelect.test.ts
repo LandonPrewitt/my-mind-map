@@ -131,12 +131,14 @@ test("a box that starts inside a group never selects that group or the ones arou
 });
 
 /** Runs the real gesture code with stand-in pointer events and a clock the test controls. */
-function gestures({ on = "", title = false, enabled = true, selection = [] as string[], keys = {} } = {}) {
+function gestures({ on = "", title = false, enabled = true, selection = [] as string[], keys = {}, side = "" } = {}) {
+  let saved: DatasetBundle | undefined;
   const log: string[] = [];
   let map!: ReturnType<typeof useMapDrag>;
   function Probe() {
     map = useMapDrag(model, bundle, enabled, { current: { x: 0, y: 0, k: 1 } }, 1, cam => log.push(`pan ${cam.x},${cam.y}`),
       async next => {
+        saved = next;
         const after = buildGraphModel(next);
         log.push("move " + model.concepts.filter(c => after.boundsById.get(c.id)!.center.y !== model.boundsById.get(c.id)!.center.y)
           .map(c => c.id).join());
@@ -152,14 +154,14 @@ function gestures({ on = "", title = false, enabled = true, selection = [] as st
   };
   // What the press lands on: a group's box, its title, or the bare map.
   const target = !on ? svg : {
-    closest: () => ({ getAttribute: (name: string) => name === "data-cluster" ? on : null }),
+    closest: () => ({ getAttribute: (name: string) => name === (side ? "data-resize" : model.conceptById.has(on) ? "data-concept" : "data-cluster") ? on : name === "data-side" ? side : null }),
     matches: () => !title,
   };
   const at = (p: Point) => ({
     pointerId: 1, pointerType: "mouse", button: 0, isPrimary: true, clientX: p.x, clientY: p.y, target, currentTarget: svg, ...keys,
   }) as unknown as Parameters<typeof map.start>[0];
   return {
-    log, press: (p: Point) => map.start(at(p)), move: (p: Point) => map.update(at(p)),
+    log, saved: () => saved, press: (p: Point) => map.start(at(p)), move: (p: Point) => map.update(at(p)),
     release: (p: Point) => map.finish(at(p)), cancel: (p: Point) => map.cancel(at(p)),
   };
 }
@@ -273,4 +275,31 @@ test("a quick drag, the title, Shift and Alt still move the group", t => {
     drag.release(q);
     assert.deepEqual(drag.log, log);
   }
+});
+
+test("Ctrl or Cmd keeps a dragged item in its group and marks the group as arranged by hand", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const p = { x: 0, y: 0 }, q = { x: 0, y: 3000 };
+  for (const [keys, parent] of [[{}, ""], [{ ctrlKey: true }, "inner"], [{ metaKey: true }, "inner"], [{ ctrlKey: true, shiftKey: true }, "inner"]] as const) {
+    const drag = gestures({ on: "a", keys });
+    drag.press(p);
+    drag.move(q);
+    drag.release(q);
+    const c = drag.saved()!.concepts.concepts.find(c => c.id === "a")!;
+    assert.equal(c.subgroupId ?? c.groupId, parent);
+    assert.equal(groupTree(drag.saved()!.subject.groups).get("inner")!.group.arranged, parent ? true : undefined);
+  }
+});
+
+test("dragging a resize handle sizes the group and never counts as a click", () => {
+  const drag = gestures({ on: "top", side: "e" });
+  drag.press({ x: 0, y: 0 });
+  drag.move({ x: 100, y: 30 });
+  assert.equal(drag.release({ x: 100, y: 30 }), false);
+  const { halfW, halfH } = model.boundsById.get("top")!;
+  assert.deepEqual(groupTree(drag.saved()!.subject.groups).get("top")!.group.size, { width: halfW * 2 + 100, height: halfH * 2 });
+  const still = gestures({ on: "top", side: "e" });
+  still.press({ x: 0, y: 0 });
+  assert.equal(still.release({ x: 0, y: 0 }), false);
+  assert.equal(still.saved(), undefined);
 });

@@ -2,6 +2,15 @@ import { z } from "zod";
 import { AttachmentSchema, HexColorSchema, SlugSchema, SourceSchema, VisualsSchema } from "./primitives";
 import { NodeMeaningSchema, type NodeMeaning, NoteSchema, StudyQuestionSchema } from "./concepts";
 
+/** How a person shaped a group on this map. Like its position, this is not shared with other maps. */
+const handShape = {
+  /** Its contents stay where they were put, instead of being tidied when nodes come and go. */
+  arranged: z.literal(true).optional(),
+  /** The size its box was dragged to. It still grows when its contents need more room. */
+  size: z.object({ width: z.number().finite().positive(), height: z.number().finite().positive() }).optional(),
+};
+type HandShape = { arranged?: true; size?: { width: number; height: number } };
+
 export type Subgroup = {
   color?: string;
   id: string;
@@ -19,7 +28,7 @@ export type Subgroup = {
   visuals?: string[];
   parentTags?: string[];
   subgroups?: Subgroup[];
-};
+} & HandShape;
 
 export const SubgroupSchema: z.ZodType<Subgroup> = z.lazy(() =>
   z.object({
@@ -38,6 +47,7 @@ export const SubgroupSchema: z.ZodType<Subgroup> = z.lazy(() =>
     visuals: VisualsSchema.optional(),
     parentTags: z.array(SlugSchema).optional(),
     subgroups: z.array(SubgroupSchema).optional(),
+    ...handShape,
   }),
 );
 
@@ -57,6 +67,7 @@ export const GroupSchema = z.object({
   visuals: VisualsSchema.optional(),
   parentTags: z.array(SlugSchema).optional(),
   subgroups: z.array(SubgroupSchema).optional(),
+  ...handShape,
 });
 
 export const SubjectSchema = z.object({

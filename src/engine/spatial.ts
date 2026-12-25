@@ -124,7 +124,7 @@ export function placeNewNode(bundle: DatasetBundle, model: GraphModel, id: strin
   // A first child uses the empty group's existing space.
   const box = model.containers.find(b => b.id === parent);
   const center = box && members(model, parent).size === 1
-    ? { x: box.center.x, y: box.center.y + box.height / 2 - 34 - padding(box.depth).pad }
+    ? { x: box.center.x, y: box.center.y - box.height / 2 + padding(box.depth).top + NODE_SIZE.height / 2 }
     : point;
   return settleEdit(place(bundle, id, center), model, id);
 }
@@ -193,7 +193,7 @@ export function settleEdit(bundle: DatasetBundle, model: GraphModel, ...ids: str
   const tree = groupTree(bundle.subject.groups);
   const previousTree = groupTree(model.subject.groups);
   const compact = new Set<string>();
-  const lifted: string[] = [];
+  const reshaped: string[] = [];
   for (const id of ids) {
     const previousGroup = previousTree.get(id);
     const old = model.conceptById.get(id);
@@ -203,19 +203,40 @@ export function settleEdit(bundle: DatasetBundle, model: GraphModel, ...ids: str
     if (from !== to || !!old !== !!current) {
       for (const parent of [from, to]) {
         const start = parent && !tree.has(parent) ? previousTree.get(parent)?.parent : parent;
-        for (let key = start; key; key = tree.get(key)?.parent) compact.add(key);
+        // A group shaped by hand, and those around it, keep their arrangement and only grow or shrink.
+        let kept = false;
+        for (let key = start; key; key = tree.get(key)?.parent) {
+          const group = tree.get(key)?.group;
+          kept ||= !!(group?.arranged || group?.size);
+          if (kept) reshaped.push(key);
+          else compact.add(key);
+        }
       }
     }
-    if (previousGroup && !tree.has(id)) lifted.push(...(previousGroup.group.subgroups ?? []).map(g => g.id));
+    if (previousGroup && !tree.has(id)) reshaped.push(...(previousGroup.group.subgroups ?? []).map(g => g.id));
   }
   const points = new Map(Object.entries(positions));
-  const boxes = manualContainers(bundle, points, new Map(), { edited: ids, compact, lifted });
+  const boxes = manualContainers(bundle, points, new Map(), { edited: ids, compact, reshaped });
   for (const c of bundle.concepts.concepts) positions[c.id] = points.get(c.id)!;
   for (const box of boxes) positions[box.id] = box.center;
-  return { ...bundle, layout: { ...bundle.layout!, positions } };
+  // A hand-set size that no longer fits its contents grows with them.
+  const sizes = new Map(boxes.map(({ id, width, height }) => [id, { width, height }]));
+  function resized(groups: Group[]): Group[] {
+    return groups.map(g => ({
+      ...g,
+      ...(g.size && { size: sizes.get(g.id)! }),
+      ...(g.subgroups && { subgroups: resized(g.subgroups) }),
+    }));
+  }
+  const grown = [...tree.values()].some(({ group: { id, size } }) =>
+    size && Math.abs(size.width - sizes.get(id)!.width) + Math.abs(size.height - sizes.get(id)!.height) > 1e-6);
+  return { ...bundle, layout: { ...bundle.layout!, positions },
+    ...(grown && { subject: { ...bundle.subject, groups: resized(bundle.subject.groups) } }) };
 }
 
-function padding(depth: number) {
+export const NODE_SIZE = { width: 222, height: 68 };
+
+export function padding(depth: number) {
   return {
     top: depth === 0 ? 62 : depth === 1 ? 42 : 34,
     pad: depth === 0 ? 22 : depth === 1 ? 16 : 12,
@@ -223,17 +244,18 @@ function padding(depth: number) {
 }
 
 type Item = { id: string; center: Point; width: number; height: number };
-const gap = 22;
+export const gap = 22;
 
 // Compare actual padded footprints. Penalize long strips, but allow a
 // narrower arrangement when that eliminates an otherwise empty row.
-function pack(items: Item[], depth: number) {
+// With `inOrder`, stay close to the given order unless sorting by size fits much better.
+export function pack(items: Item[], depth: number, inOrder = false) {
   const { top, pad } = padding(depth);
   let best = { score: Infinity, width: 0, height: 0, centers: new Map<string, Point>() };
-  function consider(w: number, h: number, centers: Map<string, Point>) {
+  function consider(w: number, h: number, centers: Map<string, Point>, handicap = 1) {
     const width = w + pad * 2, height = h + top + pad;
     const aspect = Math.log(width / height / 1.45);
-    const score = width * height * (1 + 0.34 * aspect ** 2);
+    const score = width * height * (1 + 0.34 * aspect ** 2) * handicap;
     if (score < best.score) best = { score, width, height, centers };
   }
 
@@ -268,8 +290,8 @@ function pack(items: Item[], depth: number) {
     const ideal = Math.sqrt(area * (transpose ? 1 / 1.45 : 1.45));
     const widths = new Set([widest]);
     for (let i = 6; i <= 18; i++) widths.add(Math.max(widest, ideal * i / 10));
-    for (const axis of ["h", "w"] as const) {
-      blocks.sort((a, b) => b[axis] - a[axis]);
+    for (const axis of inOrder ? ["given", "h", "w"] as const : ["h", "w"] as const) {
+      if (axis !== "given") blocks.sort((a, b) => b[axis] - a[axis]);
       let sum = 0;
       for (const b of blocks.slice(0, 12)) {
         sum += b.w;
@@ -291,7 +313,8 @@ function pack(items: Item[], depth: number) {
           width = Math.max(width, r.x + w - gap);
           height = Math.max(height, r.y + h - gap);
         }
-        consider(transpose ? height : width, transpose ? width : height, centers);
+        consider(transpose ? height : width, transpose ? width : height, centers,
+          !inOrder ? 1 : axis !== "given" ? 1.25 : transpose ? 1.1 : 1);
       }
     }
   }
@@ -336,11 +359,12 @@ function nearestClearPoint(origin: Point, obstacles: Obstacle[]) {
 // its children, separating the roots also separates every pair of branches.
 export function manualContainers(
   bundle: DatasetBundle, points: Map<string, Point>, colors: Map<string, string>,
-  placement?: { radialCenters?: Map<string, Point>; edited?: string[]; compact?: Set<string>; lifted?: string[] },
+  placement?: { radialCenters?: Map<string, Point>; edited?: string[]; compact?: Set<string>;
+    /** Groups whose box changes without rearranging what is inside. */ reshaped?: string[] },
 ) {
   const shifts = new Map<string, Point>();
   const edited = new Set(placement?.compact);
-  for (const id of placement?.lifted ?? []) edited.add(id);
+  for (const id of placement?.reshaped ?? []) edited.add(id);
   const own = new Set(placement?.edited);
   const tree = groupTree(bundle.subject.groups);
   for (const key of own) {
@@ -377,7 +401,7 @@ export function manualContainers(
   }
   function chips(id: string) {
     return (direct.get(id) ?? []).map(c => ({
-      id: c.id, center: points.get(c.id)!, width: 222, height: 68,
+      id: c.id, center: points.get(c.id)!, ...NODE_SIZE,
     }));
   }
   function boxFor(group: Group, depth: number, color: string): GroupContainer {
@@ -421,12 +445,15 @@ export function manualContainers(
     if (placement) parts = separate(children, concepts);
     const { top, pad } = padding(depth);
     let center = radial?.get(group.id) ?? bundle.layout?.positions?.[group.id] ?? { x: boxes.length * 320, y: 0 };
-    let width = 222 + 2 * pad, height = 68 + top + pad;
+    let width = NODE_SIZE.width + 2 * pad, height = NODE_SIZE.height + top + pad;
+    // The size a person gave the box counts as one more thing it has to hold.
+    const handSet = group.size && !radial ? { center, ...group.size } : undefined;
+    if (handSet && !parts.length) ({ width, height } = handSet);
     if (parts.length) {
-      const left = Math.min(...parts.map(p => p.center.x - p.width / 2)) - pad;
-      const right = Math.max(...parts.map(p => p.center.x + p.width / 2)) + pad;
-      const upper = Math.min(...parts.map(p => p.center.y - p.height / 2)) - top;
-      const lower = Math.max(...parts.map(p => p.center.y + p.height / 2)) + pad;
+      const left = Math.min(...parts.map(p => p.center.x - p.width / 2 - pad), handSet ? handSet.center.x - handSet.width / 2 : Infinity);
+      const right = Math.max(...parts.map(p => p.center.x + p.width / 2 + pad), handSet ? handSet.center.x + handSet.width / 2 : -Infinity);
+      const upper = Math.min(...parts.map(p => p.center.y - p.height / 2 - top), handSet ? handSet.center.y - handSet.height / 2 : Infinity);
+      const lower = Math.max(...parts.map(p => p.center.y + p.height / 2 + pad), handSet ? handSet.center.y + handSet.height / 2 : -Infinity);
       center = { x: (left + right) / 2, y: (upper + lower) / 2 };
       width = right - left;
       height = lower - upper;

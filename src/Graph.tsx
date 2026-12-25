@@ -67,6 +67,9 @@ import { flushSync } from "react-dom";
 import { cameraTransform, drawnMargin, overscan, useCamera } from "./useCamera";
 import { useMapDrag, zoomAt, type DragConversion } from "./useMapDrag";
 import { useTween } from "./useTween";
+import { useGlide } from "./useGlide";
+import { CompactButton, GroupHandles, resizeCursors } from "./GroupHandles";
+import { canCompact, compactGroup, openSpot, stretchedGroups } from "./engine/groupShape";
 import { applyPackedLayoutToBundle, packOffsets, shiftModel } from "./engine/packGroups";
 import { litContainers, members, pin, place, placeNewNode, settleEdit } from "./engine/spatial";
 import { Branches, EditTags, useCategories } from "./Categories";
@@ -130,6 +133,7 @@ import { AttachmentLightbox, AttachmentsGallery, LinksList } from "./MediaContro
 import { isVisualId, visualName } from "./visuals/catalog";
 import { NodeVisual } from "./visuals/registry";
 import { cn } from "./lib/cn";
+import { isMac } from "./lib/platform";
 import { markdownToPlainText } from "./lib/markdown";
 import { Markdown } from "./components/Markdown";
 import { Combobox } from "./components/ui/Combobox";
@@ -618,10 +622,11 @@ export default function Graph({
   if (packAccepted) lastOffsets.current = undefined;
   else if (offsets) lastOffsets.current = offsets;
   const packProgress = useTween(packed ? 1 : 0, 520);
-  const packMoving = packProgress !== (packed ? 1 : 0);
+  const arrangement = useGlide(live);
+  const packMoving = packProgress !== (packed ? 1 : 0) || arrangement.gliding;
   const display = useMemo(
-    () => lastOffsets.current ? shiftModel(live, lastOffsets.current, packProgress) : live,
-    [live, offsets, packProgress],
+    () => lastOffsets.current ? shiftModel(live, lastOffsets.current, packProgress) : arrangement.drawn,
+    [live, offsets, packProgress, arrangement.drawn],
   );
   const allPoints = useMemo(() => extent(layout), [layout]);
   const mapModel = useMemo(() => filterConnections(layout, connectionFilter), [layout, connectionFilter]);
@@ -725,7 +730,12 @@ export default function Graph({
   function step(direction: Direction) {
     if (!canModifyMap || gesture.drag.current) return;
     const restored = restoreMove(moves, direction, bundle);
-    if (restored) void onSaveBundle(restored.bundle, restored.moves);
+    if (restored) void glideTo(restored.bundle, restored.moves);
+  }
+  /** Saves a new arrangement and eases the map into it. */
+  async function glideTo(next: DatasetBundle, nextMoves: Moves) {
+    arrangement.arm(live);
+    if (!(await onSaveBundle(next, nextMoves)).ok) arrangement.arm(null);
   }
 
   const [notice, setNotice] = useState<{ message: string } | null>(null);
@@ -750,6 +760,13 @@ export default function Graph({
       choose("");
     }
   }, [model, tag, chosen]);
+  // The selected group can be resized and gathered wherever nodes can be moved.
+  const shapedGroupId = canEdit && !packed && !pathMode && !focus && (!editorMode || !!second) ? selectedGroupId : "";
+  const compactable = useMemo(() => !!shapedGroupId && canCompact(model, shapedGroupId), [model, shapedGroupId]);
+  function compactSelection() {
+    if (!compactable || !canModifyMap || gesture.drag.current) return;
+    void glideTo(compactGroup(bundle, model, shapedGroupId), recordMove(moves, bundle));
+  }
   const panelTag = tag || (selectedGroupId ? "@" + selectedGroupId : "");
   const copyId = selectedEntityId(chosen, tag, selectedGroupId);
   const canCopy = !!copyId && !pathMode && !editorMode && !busy && !gesture.preview;
@@ -993,12 +1010,16 @@ export default function Graph({
   const { preview } = gesture;
   function bounds(id: string) {
     const b = display.boundsById.get(id);
-    return b && { ...b, center: gesture.position(id, b.center) };
+    if (!b) return;
+    const { center, width, height } = gesture.boxOf({ id, center: b.center, width: b.halfW * 2, height: b.halfH * 2 });
+    return { center, halfW: width / 2, halfH: height / 2 };
   }
 
 
   function insertionPoint(parent: string): Point {
     const box = model.containers.find(b => b.id === parent);
+    const free = openSpot(model, parent);
+    if (free) return free;
     if (box) return { x: box.center.x, y: box.center.y + (hasChildren(model, parent) ? box.height / 2 + 58 : 16) };
     return {
       x: model.points.size || model.containers.length ? Math.max(...extent(model).map(p => p.x)) + 300 : 0,
@@ -2604,9 +2625,13 @@ export default function Graph({
   // From far away, show each top-level parent's name across its whole box instead of tiny names inside it.
   const farOut = !focus && cam.k < OVERVIEW_ZOOM;
   const smallButtons = cam.k < SMALL_BUTTON_ZOOM;
+  const handleGroup = shapedGroupId && display.containers.find((box) => box.id === shapedGroupId);
+  const handleBox = handleGroup ? gesture.boxOf(handleGroup) : undefined;
+  const resizeSide = preview ? gesture.drag.current?.resize?.side : undefined;
   const containers = useMemo(() => !focus &&
-    display.containers.map((box) => {
-      const center = gesture.position(box.id, box.center);
+    display.containers.map((saved) => {
+      const box = gesture.boxOf(saved);
+      const { center } = box;
       const { meaning, style, d, isTop, rx, topPad, canExpand } = groupHeader(box);
       const isSelectedBox =
         selectedGroupId === box.id ||
@@ -2614,7 +2639,8 @@ export default function Graph({
         multiSet.has(box.id) ||
         (pathMode && pathNodeSet.has(box.id));
       const isNeighborBox = neighbors.has(box.id);
-      const moving = packMoving || preview?.moving.has(box.id);
+      const moving = packMoving || preview?.moving.has(box.id) || preview?.boxes.has(box.id);
+      const isReshaping = !!preview?.reshaping.includes(box.id);
       const isDissolving = !!preview?.dissolving.includes(box.id);
       const isJustGrouped = morph?.grouped === box.id;
       const outside = outsideFilter(meaning, connectionFilter);
@@ -2654,14 +2680,14 @@ export default function Graph({
               {...borderStroke(
                 isDissolving ? "dashed" : style.border,
                 color,
-                preview?.target === box.id || isDissolving
+                preview?.target === box.id || isDissolving || isReshaping
                   ? "var(--mint)"
                   : isSelectedBox || isNeighborBox ? color : undefined,
               )}
               strokeOpacity={
                 preview?.target === box.id ? 1 : isDissolving
                   ? 0.72
-                  : isSelectedBox
+                  : isSelectedBox || isReshaping
                     ? 0.9
                     : isNeighborBox
                       ? 0.72
@@ -2669,7 +2695,7 @@ export default function Graph({
               }
               strokeWidth={
                 preview?.target === box.id ? 5 / cam.k : isDissolving
-                  ? Math.max(1.8, 2.5 / cam.k)
+                  || isReshaping ? Math.max(1.8, 2.5 / cam.k)
                   : Math.max(0.9, 2.2 - d * 0.35)
               }
               style={lightModeStyle({
@@ -2679,7 +2705,7 @@ export default function Graph({
               })}
               className={cn(
                 moving ? "cursor-pointer" : boxRectClass,
-                preview?.target !== box.id && !isDissolving && style.border !== "none" && "light-edge",
+                preview?.target !== box.id && !isDissolving && !isReshaping && style.border !== "none" && "light-edge",
                 !isDissolving && style.fill !== "none" && "light-wash",
               )}
             />
@@ -3561,7 +3587,7 @@ export default function Graph({
             aria-label="Interactive mind map"
             className={cn(
               "absolute block touch-none select-none",
-              gesture.box ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing",
+              resizeSide ? resizeCursors[resizeSide] : gesture.box ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing",
               (spaceHeld || gesture.box) && "[&_*]:cursor-[inherit]!",
             )}
             style={{
@@ -3716,6 +3742,10 @@ export default function Graph({
                 </g>
               ) : null}
               {connections}
+              {handleBox && (!preview || preview.reshaping.includes(handleBox.id) && !preview.stretching) && (
+                <GroupHandles id={handleBox.id} box={handleBox} radius={groupHeader(handleBox).rx} active={resizeSide}
+                  className={packMoving || preview ? undefined : boxClass} />
+              )}
               {(() => {
                 const rawNodes = focus ? [...display.entityById.values()] : display.concepts;
                 const expandedFirst = expandedNodes.length > 0
@@ -3870,8 +3900,9 @@ export default function Graph({
                   );
                 });
               })()}
-              {!focus && display.containers.filter((box) => box.depth === 0 && inlineTitleEdit?.id !== box.id).map((box) => {
-                const center = gesture.position(box.id, box.center);
+              {!focus && display.containers.filter((box) => box.depth === 0 && inlineTitleEdit?.id !== box.id).map((saved) => {
+                const box = gesture.boxOf(saved);
+                const { center } = box;
                 const dimmed = activeContainers !== null && !activeContainers.has(box.id);
                 return (
                   <g key={box.id} aria-hidden="true" opacity={dimmed ? 0.45 : 1} display={farOut ? undefined : "none"}
@@ -3910,8 +3941,9 @@ export default function Graph({
                   {expandedNodes.map((id) => {
                     const entity = display.entityById.get(id);
                     // On the full map a group is a box, so its description opens just under its name.
-                    const box = focus ? undefined : display.containers.find((b) => b.id === id);
-                    const point = box?.center ?? coords.get(id);
+                    const saved = focus ? undefined : display.containers.find((b) => b.id === id);
+                    const box = saved && gesture.boxOf(saved);
+                    const point = saved?.center ?? coords.get(id);
                     if (!entity || !point || !(hasInlineDescription(entity) || writingNodes.has(id))) return null;
                     const center = gesture.position(id, point);
                     const p = box
@@ -3949,6 +3981,8 @@ export default function Graph({
                   })}
                 </AnimatePresence>
               </g>
+              <CompactButton box={compactable && !preview && !packMoving ? handleBox : undefined}
+                disabled={busy} onCompact={compactSelection} />
               {gesture.box && (
                 <g aria-hidden="true" className="pointer-events-none" fill="var(--mint)" fillOpacity={0.1} stroke="var(--mint)">
                   {/* Shows that the press was held long enough, then fades once the box is drawn. */}
@@ -4042,15 +4076,23 @@ export default function Graph({
                   {preview ? (
                     <>
                       <span>
-                        {preview.staying ? "Moving " : preview.targetIsConcept ? "Group under " : "Drop into "}
+                        {preview.stretching ? "Stretch " : preview.reshaping.length ? "Resize " : preview.staying ? "Moving " : preview.targetIsConcept ? "Group under " : "Drop into "}
                         <b className="font-semibold text-ink">
-                          {preview.staying ? `${preview.staying} items` : preview.target
+                          {preview.reshaping.length > 1 ? `${preview.reshaping.length} groups` : preview.reshaping.length
+                            ? model.groupLabel(preview.reshaping[0])
+                            : preview.staying ? `${preview.staying} items` : preview.target
                             ? (model.entityById.get(preview.target)?.name ?? model.groupLabel(preview.target))
                             : "open space"}
                         </b>
                       </span>
-                      <kbd className="rounded border border-line px-1 font-mono text-[11px]">⇧</kbd>
-                      <span className="text-xs">open space</span>
+                      {!preview.reshaping.length && <>
+                        <kbd className="rounded border border-line px-1 font-mono text-[11px]">⇧</kbd>
+                        <span className="text-xs">open space</span>
+                        {stretchedGroups(model, gesture.drag.current?.ids ?? []).length > 0 && <>
+                          <kbd className="rounded border border-line px-1 font-mono text-[11px]">{isMac ? "⌘" : "Ctrl"}</kbd>
+                          <span className="text-xs">stretch group</span>
+                        </>}
+                      </>}
                     </>
                   ) : (
                     <>

@@ -2,7 +2,7 @@ import type { DatasetBundle, Group } from "../schema";
 import { conceptToGroup, dissolveGroup } from "./mutations";
 import { groupTree } from "./spatial";
 
-type Branch = { id: string; subgroups?: Branch[] };
+type Branch = Pick<Group, "id" | "arranged" | "size"> & { subgroups?: Branch[] };
 type Board = {
   layout: DatasetBundle["layout"];
   groups: Branch[];
@@ -26,7 +26,7 @@ function collectBranchIds(branches: Branch[], out = new Set<string>()): Set<stri
 // come from the current bundle, including edits made while changing groups.
 function snapshot(bundle: DatasetBundle): Board {
   function tree(groups: Group[]): Branch[] {
-    return groups.map(({ id, subgroups }) => ({ id, subgroups: subgroups && tree(subgroups) }));
+    return groups.map(({ id, arranged, size, subgroups }) => ({ id, arranged, size, subgroups: subgroups && tree(subgroups) }));
   }
   const colors = new Map<string, string>();
   for (const g of bundle.subject.groups) {
@@ -65,12 +65,14 @@ export function restoreMove(moves: Moves, direction: Direction, current: Dataset
   const byId = groupTree(working.subject.groups);
   const savedColors = board.colors;
   function restore(branches: Branch[], depth = 0): Group[] {
-    return branches.map(({ id, subgroups }) => {
-      const group = byId.get(id)!.group;
+    return branches.map(({ id, arranged, size, subgroups }) => {
+      const { arranged: _arranged, size: _size, ...group } = byId.get(id)!.group;
       const color = depth === 0 ? (savedColors.get(id) ?? group.color) : undefined;
       return {
         ...group,
         ...(color ? { color } : {}),
+        ...(arranged && { arranged }),
+        ...(size && { size }),
         subgroups: subgroups && restore(subgroups, depth + 1),
       };
     });

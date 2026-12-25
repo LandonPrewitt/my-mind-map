@@ -8,7 +8,7 @@ The app tour opens automatically on first use only. Closing the app mid-tour cou
 
 The animated examples let you pick out words, try different arrow directions and move Earth around the Sun. Use **Minimize tour** while you work, then **Resume tour** to pick up where you left off. Each tip appears beside the highlighted control. The tour opens relevant questions and scrolls to the field it describes. The tour follows your device's reduced-motion preference.
 
-Five steps teach the grid's keyboard shortcuts: working on a node, saving, finding your way around, copying and undoing, and keys you hold while using the mouse. Press a key to light it up in the tour, or click the map first to use it for real.
+Five steps teach the grid's keyboard shortcuts: working on a node, saving, finding your way around, copying, undoing and drawing arrows, and keys you hold while using the mouse. Press a key to light it up in the tour, or click the map first to use it for real.
 
 1. Choose **New mind map**, name the topic and press Enter. Outside the tour, **More options** lets you customize the folder, group and starter node.
 2. Double-click empty space on the grid or choose **+** in the map toolbar to create a node without opening the side panel. Type its name directly on the node and press Enter or Escape (or click away) to save, or leave it empty to default to "New node". As you type, nodes from your other maps whose names start with the same text appear below; pick one with the mouse or arrow keys and Enter to reuse it (see [Nodes shared between maps](#nodes-shared-between-maps)). Use the pencil to edit its properties or turn it into a group. The symbol beside its name shows whether it is a Concept or a Thing.
@@ -29,6 +29,9 @@ Five steps teach the grid's keyboard shortcuts: working on a node, saving, findi
 - Use the side-panel toggle in the map toolbar (or in the panel header) or press `]` to collapse or reopen the details panel. Your choice is remembered across reloads, and selecting nodes on the map leaves a collapsed panel closed until you open it or start editing.
 - On editable maps, select a node or group and click the trash icon in the map toolbar or press `Backspace` to delete it without opening the side panel.
 - Drag a node or group onto another node (top-level or nested) to turn the target into a group containing the dragged item. Whenever a group has no remaining items (by dragging, editing, deleting, or loading a map with an empty group), it automatically converts into an individual node (keeping its parent group if nested). Hold Shift while dragging to drop into open space.
+- Hold Ctrl (Cmd on a Mac) while dragging a node or group to stretch the group it is in. The item stays in its group, however far you drag it, and every group around it grows too.
+- Select a group to resize it by dragging its edges or corners. It never gets smaller than its contents, and the size is saved with the map. Groups you stretch or resize keep their arrangement when you add, move, or remove nodes.
+- Click **Compact group**, above the selected group's top-right corner, to gather its contents, including nested groups, back into a tight arrangement. Undo brings the earlier layout back.
 - Click the `+` button in the top-right corner of a node or group, or press `E` with one selected, to expand or collapse its Markdown description inline on the canvas without changing the side panel. The box grows wider and taller to show the whole description, so it never scrolls, and the map follows the cursor while you type. If it has no description yet, pressing `E` on an editable map opens the editor there so you can write one; saving it empty or discarding it closes the box. Double-click an open inline description card on an editable map to edit it in place with the rich-text Markdown editor (`Escape` or `Ctrl/Cmd+Enter` saves, even after you click elsewhere on the map, and the X button discards your changes). When you are not editing, press `Escape` to collapse open inline descriptions.
 - Double-click a node or group outside its title to open its expanded view, which shows it with only its connected nodes and groups.
 - Double-click the words of a node or group's title on an editable map, or press `F2` with one selected, to rename it directly on the canvas without opening the side panel (`Enter` or clicking away saves, `Escape` cancels).
@@ -75,6 +78,16 @@ To offer another font, add its `@fontsource` package, its file to `src/mapFonts.
 
 Open **Connections** in the side panel to see how a node or group relates to others. The three buttons in its header show the same connections as a list, as sentences or as a small diagram. Click a connection in any of them to read its explanation.
 
+## Arrows
+
+Arrows are thick lines you draw between any nodes or groups. They are only part of the picture: they are separate from connections, so they don't appear in the side panel, paths or filters, and they stay visible when connection lines are hidden.
+
+- Select **Draw arrows** in the toolbar, or press **A**, then drag from one node or group to another. Drawing stays on, so one node can point to many others. Press **A** or **Esc** to stop. You can still drag empty space to move the map.
+- Click an arrow to change it, whether or not drawing is on. You can point it either way, both ways or neither, make it curved or straight, solid or dotted, and set its thickness and color. Changes save automatically.
+- The default color is white. In bright mode, white and other light colors are darkened so they stay readable.
+- Press **Backspace** or **Delete** to remove the selected arrow. Deleting a node or group also removes its arrows.
+- Arrows follow their nodes and groups as you drag, resize or pack them. Copying a group copies the arrows inside it.
+
 ## Interactive visuals
 
 A node can carry interactive visuals: small experiments with controls, a goal to reach, a quick check and its sources. Select the node and open **Visual** in the side panel, or use the expand button beside it for a large view. In the demo, eight nodes have one, such as KV cache, Quantization and Pretraining.
@@ -88,9 +101,10 @@ To build a new visual, add its id and name to `src/visuals/catalog.ts` and its c
 - **Reusable Engine (`src/`):** Subject-agnostic React + TypeScript + Vite workspace with an infinite SVG canvas, Folio reading panel, category DAG filtering, personal tag editing, guided learning paths, and automatic compound grouped layout (`elkjs`).
 - **Built-in Demo Dataset (`demo/ml-llm/`):** The Machine Learning & Large Language Models dataset is the only dataset persisted in git.
 - **Shared nodes (`src/engine/sharedNodes.ts`):** Each map stores a full copy of its nodes, so a map folder works on its own. A node used on several maps has the same `sharedId` in each, and saving one map copies the changed fields to the others (`saveWithSharing` in `vite-plugin-kg-storage.ts`).
+- **Arrows (`src/engine/arrowRoutes.ts`, `src/ArrowLayer.tsx`, `src/useArrowTool.ts`):** Drawn arrows are stored per map in `arrows.json`, apart from relationships. Their paths are worked out from the node and group boxes on screen, so their routes are never saved.
 - **Visuals (`src/visuals/`):** The interactive pieces a node can list by id, available to every map.
 - **Local User Datasets & State (`~/.knowledge-graph/`):** All user-created mind maps and learner state are stored locally outside the git repository (overridable via `KG_DATA_DIR`):
-  - `~/.knowledge-graph/graphs/<slug>/` — local subject datasets (`subject.json`, `concepts.json`, `relationships.json`, `taxonomy.json`, optional `learning-path.json` & `layout.json`)
+  - `~/.knowledge-graph/graphs/<slug>/` — local subject datasets (`subject.json`, `concepts.json`, `relationships.json`, `taxonomy.json`, optional `learning-path.json`, `layout.json` & `arrows.json`)
   - `~/.knowledge-graph/state/` — disk-backed preferences and per-map learner state (personal tags, guided path progress)
 - **Companion Initialization Skill (`skills/init-mind-map/SKILL.md`):** Instructions for an AI agent to research a new topic, scaffold a canonical dataset in `~/.knowledge-graph/graphs/<slug>/`, and validate it with the CLI.
 
